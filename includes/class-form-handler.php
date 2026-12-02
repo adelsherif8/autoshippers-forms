@@ -397,6 +397,7 @@ class AS_Form_Handler {
         foreach ( [ 'utmcampaign_custom','utmmedium_custom','utmcontent_custom','utmkeyword_custom','utmterm_custom','gclid_custom' ] as $k ) {
             if ( ! empty( $p[ $k ] ) ) $entry_data[ $k ] = $p[ $k ];
         }
+        $entry_data = array_merge( $entry_data, as_lead_src() ); /* this visit's traffic source wins */
 
         $entry_id = AS_Entries::insert( [
             'first_name' => $p['first_name'],

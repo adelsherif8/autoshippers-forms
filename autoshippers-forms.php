@@ -26,6 +26,7 @@ require_once AS_DIR . 'includes/class-entries.php';
 require_once AS_DIR . 'includes/class-events.php';
 require_once AS_DIR . 'includes/class-partials.php';
 require_once AS_DIR . 'includes/class-form-handler.php';
+require_once AS_DIR . 'includes/lead-source.php';
 require_once AS_DIR . 'includes/auto-provision.php';
 require_once AS_DIR . 'includes/hero-text.php';
 
