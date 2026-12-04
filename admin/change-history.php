@@ -155,7 +155,10 @@ function as_ch_back_url( string $notice = '' ): string {
 function as_ch_handle_save(): void {
     if ( ! current_user_can( 'manage_options' ) ) wp_die( 'Unauthorized' );
     check_admin_referer( 'as_ch_save' );
-    if ( ! as_ch_available() ) wp_safe_redirect( as_ch_back_url( 'nobridge' ) ) && exit;
+    if ( ! as_ch_available() ) {
+        wp_safe_redirect( as_ch_back_url( 'nobridge' ) );
+        exit;
+    }
 
     $pages = array_values( array_filter( array_map( 'trim', explode( "\n", (string) wp_unslash( $_POST['pages'] ?? '' ) ) ) ) );
     $entry = [
@@ -172,8 +175,18 @@ function as_ch_handle_save(): void {
     $id = sanitize_text_field( wp_unslash( $_POST['id'] ?? '' ) );
     if ( $id !== '' ) $entry['id'] = $id;          /* same id = edit in place */
 
-    $res = cb_log_change( $entry );
-    wp_safe_redirect( as_ch_back_url( is_wp_error( $res ) ? 'error' : ( $id !== '' ? 'updated' : 'added' ) ) );
+    /* The bridge treats the same title on the same day for the same form as
+       the change already logged, and keeps the first one. Say so rather than
+       reporting an add that did not happen. */
+    $existing = wp_list_pluck( as_ch_list(), 'id' );
+    $res      = cb_log_change( $entry );
+
+    if ( is_wp_error( $res ) )            $msg = 'error';
+    elseif ( $id !== '' )                 $msg = 'updated';
+    elseif ( in_array( $res['id'] ?? '', $existing, true ) ) $msg = 'duplicate';
+    else                                  $msg = 'added';
+
+    wp_safe_redirect( as_ch_back_url( $msg ) );
     exit;
 }
 
@@ -343,10 +356,12 @@ function as_ch_render_section( array $range, string $page_f, string $base_url, s
         <?php
         $msg = sanitize_key( $_GET['as_ch_msg'] ?? '' );
         $msgs = [ 'added' => 'Change added.', 'updated' => 'Change updated.', 'deleted' => 'Change deleted.',
+                  'duplicate' => 'That change was already logged for the same day, so nothing was added. Edit the existing entry instead.',
                   'error' => 'That change could not be saved — check the date and title.',
                   'nobridge' => 'Change history needs Claude Bridge 1.12.5' ];
+        $tone = in_array( $msg, [ 'error', 'nobridge' ], true ) ? 'error' : ( $msg === 'duplicate' ? 'warning' : 'success' );
         if ( isset( $msgs[ $msg ] ) ) : ?>
-            <div class="notice notice-<?= $msg === 'error' || $msg === 'nobridge' ? 'error' : 'success' ?> inline" style="margin:12px 0 0"><p><?= esc_html( $msgs[ $msg ] ) ?></p></div>
+            <div class="notice notice-<?= esc_attr( $tone ) ?> inline" style="margin:12px 0 0"><p><?= esc_html( $msgs[ $msg ] ) ?></p></div>
         <?php endif; ?>
 
         <?php as_ch_render_form( 'as-ch-add-form', [], $range, $page_f ); ?>
