@@ -132,9 +132,13 @@ function as_ch_compare( array $change, int $win, string $page_f = '' ): array {
 function as_ch_impact( array $change, string $page_f = '' ): array {
     $w = as_ch_windows( (string) $change['date'], AS_CH_DEFAULT_WIN );
     if ( $w['actual'] < 3 ) return [ 'early', 'Too early', 'muted', '' ];
+
+    /* Read the whole span once and sum the two windows from it, so a long
+       history does not mean a query per badge. */
+    $series = as_an_day_series( $w['before'][0], $w['after'][1], $page_f );
     return as_ch_verdict(
-        as_an_metrics( $w['before'][0], $w['before'][1], $page_f ),
-        as_an_metrics( $w['after'][0],  $w['after'][1],  $page_f ),
+        as_an_sum_days( $series, $w['before'][0], $w['before'][1] ),
+        as_an_sum_days( $series, $w['after'][0],  $w['after'][1] ),
         $w
     );
 }

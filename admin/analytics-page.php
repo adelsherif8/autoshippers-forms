@@ -261,7 +261,11 @@ function as_render_analytics_tab() {
                     var open = f.hasAttribute( 'hidden' );
                     f.toggleAttribute( 'hidden', ! open );
                     t.setAttribute( 'aria-expanded', open ? 'true' : 'false' );
-                    if ( open ) { var i = f.querySelector( 'input, select, textarea' ); if ( i ) i.focus(); }
+                    /* the first fields are hidden (nonce, action): focus the first real one */
+                    if ( open ) {
+                        var i = f.querySelector( 'input:not([type="hidden"]), select, textarea' );
+                        if ( i ) i.focus();
+                    }
                     return;
                 }
                 var c = e.target.closest( '.as-ch-cancel' );

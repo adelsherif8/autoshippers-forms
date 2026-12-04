@@ -110,3 +110,71 @@ function as_an_funnel_rows( array $m ): array {
     }
     return [ $rows, $worst ];
 }
+
+/**
+ * Per-day visits, starts and submissions across a span, in three queries.
+ *
+ * The impact badge on every history row needs two windows each. Asking the
+ * database per row meant roughly eight queries a row — fine on a small table,
+ * wasteful on a long one. This reads the whole span once; the windows are then
+ * summed in PHP.
+ *
+ * Views and starts are unique sessions per day, so summing days slightly
+ * overcounts anyone who visited on two days in the same window. That is the
+ * same convention the daily chart uses, it is consistent on both sides of a
+ * comparison, and the badge is a direction, not an audited figure. The compare
+ * panel itself still uses as_an_metrics(), which counts uniquely per window.
+ */
+function as_an_day_series( string $from, string $to, string $page_f = '' ): array {
+    static $cache = [];
+    $key = $from . '|' . $to . '|' . $page_f;
+    if ( isset( $cache[ $key ] ) ) return $cache[ $key ];
+
+    global $wpdb;
+    $ev_table = $wpdb->prefix . 'as_events';
+    $en_table = $wpdb->prefix . 'as_entries';
+    $has_ev   = $wpdb->get_var( "SHOW TABLES LIKE '{$ev_table}'" ) === $ev_table;
+
+    $where    = $wpdb->prepare( 'DATE(created_at) BETWEEN %s AND %s', $from, $to );
+    $ev_where = $where . ( $page_f !== '' ? $wpdb->prepare( ' AND page_url=%s', $page_f ) : '' );
+
+    $out = [];
+    $put = function ( $day, $field, $n ) use ( &$out ) {
+        if ( ! isset( $out[ $day ] ) ) $out[ $day ] = [ 'views' => 0, 'starts' => 0, 'submitted' => 0 ];
+        $out[ $day ][ $field ] = (int) $n;
+    };
+
+    if ( $has_ev ) {
+        foreach ( (array) $wpdb->get_results(
+            "SELECT DATE(created_at) d, event_type e, COUNT(DISTINCT session_id) c
+             FROM {$ev_table} WHERE {$ev_where} AND event_type IN ('view','start','complete')
+             GROUP BY DATE(created_at), event_type", ARRAY_A ) as $r ) {
+            $field = [ 'view' => 'views', 'start' => 'starts', 'complete' => 'submitted' ][ $r['e'] ] ?? null;
+            if ( $field ) $put( $r['d'], $field, $r['c'] );
+        }
+    }
+    /* Site-wide, the entries table is the truth for submissions. */
+    if ( $page_f === '' ) {
+        foreach ( (array) $wpdb->get_results(
+            "SELECT DATE(created_at) d, COUNT(*) c FROM {$en_table} WHERE {$where} GROUP BY DATE(created_at)", ARRAY_A ) as $r ) {
+            $put( $r['d'], 'submitted', $r['c'] );
+        }
+    }
+
+    $cache[ $key ] = $out;
+    return $out;
+}
+
+/** Sum a day series between two dates, shaped like as_an_metrics() output. */
+function as_an_sum_days( array $series, string $from, string $to ): array {
+    $m = [ 'views' => 0, 'starts' => 0, 'submitted' => 0, 'steps' => [], 'conv' => 0.0,
+           'from' => $from, 'to' => $to ];
+    foreach ( $series as $day => $row ) {
+        if ( $day < $from || $day > $to ) continue;
+        $m['views']     += $row['views'];
+        $m['starts']    += $row['starts'];
+        $m['submitted'] += $row['submitted'];
+    }
+    $m['conv'] = $m['views'] > 0 ? round( $m['submitted'] / $m['views'] * 100, 1 ) : 0.0;
+    return $m;
+}
