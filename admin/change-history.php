@@ -262,7 +262,7 @@ function as_ch_render_compare( array $cmp, string $base_url ): void {
     [ $rows_a ] = as_an_funnel_rows( $a );
     $off = remove_query_arg( [ 'as_cmp', 'as_win' ], $base_url );
     ?>
-    <div class="as-an-card as-ch-compare">
+    <div class="as-card as-ch-compare">
         <div class="as-ch-cmp-head">
             <div>
                 <div class="as-ch-cmp-title">Before / after — <?= esc_html( $c['title'] ) ?></div>
@@ -340,7 +340,7 @@ function as_ch_render_compare( array $cmp, string $base_url ): void {
 /** The history list, with add / edit / delete. */
 function as_ch_render_section( array $range, string $page_f, string $base_url, string $cmp_id = '' ): void {
     ?>
-    <div class="as-an-card" id="as-change-history">
+    <div class="as-card" id="as-change-history">
         <div class="as-ch-head">
             <div>
                 <div style="font-size:15px;font-weight:700;color:#1d2327;">Change History</div>

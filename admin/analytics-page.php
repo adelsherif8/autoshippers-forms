@@ -51,201 +51,287 @@ function as_render_analytics_tab() {
     ?>
     <div class="wrap as-analytics">
         <h2 style="margin-top:0;">Analytics <span style="font-size:13px;font-weight:400;color:#94a3b8;">— <?= esc_html( $range['label'] ) ?></span></h2>
-        <p style="color:#64748b;font-size:13px;margin-top:-6px;">Conversion funnel + submission volume for the vehicle shipping quote form.</p>
+        <p class="as-sub">Conversion funnel and submission volume for the vehicle shipping quote form.</p>
 
-        <!-- Range picker -->
-        <div class="as-an-range-bar">
-            <span>Date range</span>
+        <div class="as-toolbar">
+            <div class="as-toolbar-row">
+                <span class="as-toolbar-key" id="as-range-label">Range</span>
+                <div class="as-chips" role="group" aria-labelledby="as-range-label">
+                <?php
+                $base = admin_url( 'admin.php?page=as-analytics' );
+                if ( $page_f !== '' ) $base = add_query_arg( 'as_page', $page_f, $base );
+                $presets = [ 'today'=>'Today','yesterday'=>'Yesterday','1w'=>'7 days','2w'=>'14 days','1m'=>'30 days','3m'=>'90 days','1y'=>'12 months' ];
+                foreach ( $presets as $pk => $pl ):
+                    $active = ( $range['preset'] === $pk );
+                ?>
+                    <a href="<?= esc_url( add_query_arg( 'as_range', $pk, $base ) ) ?>" class="<?= $active ? 'active' : '' ?>"<?= $active ? ' aria-current="true"' : '' ?>><?= esc_html( $pl ) ?></a>
+                <?php endforeach; ?>
+                </div>
+
+                <form method="get" action="<?= esc_url( admin_url( 'admin.php' ) ) ?>" class="as-custom <?= $range['preset'] === 'custom' ? 'active' : '' ?>">
+                    <input type="hidden" name="page" value="as-analytics">
+                    <input type="hidden" name="as_range" value="custom">
+                    <?php if ( $page_f !== '' ): ?><input type="hidden" name="as_page" value="<?= esc_attr( $page_f ) ?>"><?php endif; ?>
+                    <label for="as-from">From</label>
+                    <input type="date" id="as-from" name="as_from" value="<?= esc_attr( $range['from'] ) ?>" max="<?= esc_attr( current_time( 'Y-m-d' ) ) ?>" required>
+                    <label for="as-to">to</label>
+                    <input type="date" id="as-to" name="as_to" value="<?= esc_attr( $range['to'] ) ?>" max="<?= esc_attr( current_time( 'Y-m-d' ) ) ?>" required>
+                    <button class="button button-small">Apply</button>
+                </form>
+            </div>
+
             <?php
-            $base = admin_url( 'admin.php?page=as-analytics' );
-            if ( $page_f !== '' ) $base = add_query_arg( 'as_page', $page_f, $base );
-            $presets = [ 'today'=>'Today','yesterday'=>'Yesterday','1w'=>'Last 7 days','2w'=>'Last 14 days','1m'=>'Last 30 days','3m'=>'Last 90 days','1y'=>'Last 12 months' ];
-            foreach ( $presets as $pk => $pl ):
-                $active = ( $range['preset'] === $pk );
-                $url    = add_query_arg( 'as_range', $pk, $base );
+            global $wpdb;
+            $ev_table_early = $wpdb->prefix . 'as_events';
+            $tracked_pages  = [];
+            if ( $wpdb->get_var( "SHOW TABLES LIKE '{$ev_table_early}'" ) === $ev_table_early ) {
+                $tracked_pages = $wpdb->get_col( $wpdb->prepare(
+                    "SELECT DISTINCT page_url FROM {$ev_table_early} WHERE page_url<>'' AND event_type<>'call' AND DATE(created_at) BETWEEN %s AND %s ORDER BY page_url",
+                    $range['from'], $range['to']
+                ) ) ?: [];
+            }
             ?>
-            <a href="<?= esc_url( $url ) ?>" class="<?= $active ? 'active' : '' ?>"<?= $active ? ' aria-current="true"' : '' ?>><?= esc_html( $pl ) ?></a>
-            <?php endforeach; ?>
-
-            <form method="get" action="<?= esc_url( admin_url( 'admin.php' ) ) ?>" class="as-an-custom <?= $range['preset'] === 'custom' ? 'active' : '' ?>">
-                <input type="hidden" name="page" value="as-analytics">
-                <input type="hidden" name="as_range" value="custom">
-                <?php if ( $page_f !== '' ): ?><input type="hidden" name="as_page" value="<?= esc_attr( $page_f ) ?>"><?php endif; ?>
-                <label for="as-from">From</label>
-                <input type="date" id="as-from" name="as_from" value="<?= esc_attr( $range['from'] ) ?>" max="<?= esc_attr( current_time( 'Y-m-d' ) ) ?>" required>
-                <label for="as-to">To</label>
-                <input type="date" id="as-to" name="as_to" value="<?= esc_attr( $range['to'] ) ?>" max="<?= esc_attr( current_time( 'Y-m-d' ) ) ?>" required>
-                <button class="button button-small">Apply</button>
-            </form>
+            <div class="as-toolbar-row">
+                <label class="as-toolbar-key" for="as-page-filter">Page</label>
+                <form method="get" action="<?= esc_url( admin_url( 'admin.php' ) ) ?>" class="as-pagefilter">
+                    <input type="hidden" name="page" value="as-analytics">
+                    <input type="hidden" name="as_range" value="<?= esc_attr( $range['preset'] ) ?>">
+                    <input type="hidden" name="as_from" value="<?= esc_attr( $range['from'] ) ?>">
+                    <input type="hidden" name="as_to" value="<?= esc_attr( $range['to'] ) ?>">
+                    <select name="as_page" id="as-page-filter" onchange="this.form.submit()">
+                        <option value="">All pages</option>
+                        <?php foreach ( $tracked_pages as $tp ): ?>
+                            <option value="<?= esc_attr( $tp ) ?>" <?= $page_f === $tp ? 'selected' : '' ?>><?= esc_html( $tp ) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                    <?php if ( empty( $tracked_pages ) ): ?>
+                        <em class="as-hint">No tracked pages yet — they appear after the first visit is recorded.</em>
+                    <?php endif; ?>
+                </form>
+            </div>
         </div>
 
-        <!-- Landing page filter -->
-        <?php
-        global $wpdb;
-        $ev_table_early = $wpdb->prefix . 'as_events';
-        $tracked_pages  = [];
-        if ( $wpdb->get_var( "SHOW TABLES LIKE '{$ev_table_early}'" ) === $ev_table_early ) {
-            $tracked_pages = $wpdb->get_col( $wpdb->prepare(
-                "SELECT DISTINCT page_url FROM {$ev_table_early} WHERE page_url<>'' AND event_type<>'call' AND DATE(created_at) BETWEEN %s AND %s ORDER BY page_url",
-                $range['from'], $range['to']
-            ) ) ?: [];
-        }
-        ?>
-        <form method="get" action="<?= esc_url( admin_url( 'admin.php' ) ) ?>" class="as-an-page-bar">
-            <input type="hidden" name="page" value="as-analytics">
-            <input type="hidden" name="as_range" value="<?= esc_attr( $range['preset'] ) ?>">
-            <span>Landing page</span>
-            <select name="as_page" onchange="this.form.submit()">
-                <option value="">All pages</option>
-                <?php foreach ( $tracked_pages as $tp ): ?>
-                    <option value="<?= esc_attr( $tp ) ?>" <?= $page_f === $tp ? 'selected' : '' ?>><?= esc_html( $tp ) ?></option>
-                <?php endforeach; ?>
-            </select>
-            <?php if ( empty( $tracked_pages ) ): ?>
-                <em style="font-size:11px;color:#9ca3af;">No tracked pages yet — pages appear after the first visit is recorded.</em>
-            <?php endif; ?>
-        </form>
         <style>
-        .as-an-range-bar{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin:16px 0 22px;font-size:12px;}
-        .as-an-range-bar > span:first-child{font-size:11px;font-weight:700;color:#9ca3af;text-transform:uppercase;letter-spacing:.06em;margin-right:8px;}
-        .as-an-range-bar a{font-size:11.5px;padding:5px 11px;border-radius:14px;color:#475569;border:1px solid #e5e7eb;background:#fff;text-decoration:none;font-weight:500;transition:all .12s;}
-        .as-an-range-bar a:hover{background:#f8fafc;border-color:#cbd5e1;color:#1d2327;}
-        .as-an-range-bar a.active{background:#ee7a00;color:#fff;border-color:#ee7a00;font-weight:600;}
-        .as-an-page-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:-8px 0 22px;font-size:12px;}
-        .as-an-page-bar > span:first-of-type{font-size:11px;font-weight:700;color:#9ca3af;text-transform:uppercase;letter-spacing:.06em;margin-right:8px;}
-        .as-an-page-bar select{font-size:12px;min-width:280px;max-width:520px;height:30px;border:1px solid #e5e7eb;border-radius:8px;padding:0 8px;color:#475569;}
-        .as-an-card{background:#fff;border:1px solid #e8eaed;border-radius:12px;padding:22px 24px;margin-bottom:18px;box-shadow:0 1px 4px rgba(0,0,0,.06);}
-        .as-an-grid{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:12px;margin-bottom:18px;}
-        .as-an-tile{background:#f8fafc;border-radius:10px;padding:16px;text-align:center;}
-        .as-an-tile .num{font-size:26px;font-weight:700;color:#1d2327;line-height:1;}
-        .as-an-tile .lbl{font-size:10px;font-weight:600;color:#9ca3af;margin-top:6px;text-transform:uppercase;letter-spacing:.07em;}
-        .as-an-tile.hi .num{color:#ee7a00;}
-        .as-src-row{display:flex;align-items:center;gap:10px;margin-bottom:8px;}
-        .as-src-row .lbl{width:340px;flex-shrink:0;font-size:12.5px;color:#374151;line-height:1.4;}
-        .as-src-row .lbl small{display:block;font-size:11px;color:#9ca3af;margin-top:1px;}
-        .as-src-row .lbl small .lost{color:#dc2626;font-weight:600;}
-        .as-src-row .lbl .worst{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:999px;background:#fee2e2;color:#b91c1c;font-size:9.5px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;vertical-align:1px;}
-        .as-src-row .pct{font-size:12px;font-weight:600;color:#64748b;width:52px;text-align:right;flex-shrink:0;}
-        .as-src-row.is-zero .pct{color:#cbd5e1;}
-        .as-src-row .bar{flex:1;background:#f3f4f6;border-radius:6px;height:10px;overflow:hidden;}
-        .as-src-row .fill{height:100%;border-radius:6px;background:#ee7a00;transition:width .3s;}
-        .as-src-row .cnt{font-size:13px;font-weight:600;color:#1d2327;width:36px;text-align:right;flex-shrink:0;}
-        .as-src-row.is-zero .lbl,.as-src-row.is-zero .cnt{color:#cbd5e1;}
-        .as-src-row.is-zero .fill{opacity:.15;}
-        .as-bar-chart{display:flex;align-items:flex-end;gap:2px;height:80px;margin-top:8px;}
-        .as-bar-col{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;min-width:0;}
-        .as-bar-col .b{width:100%;background:#ee7a00;border-radius:3px 3px 0 0;min-height:4px;}
-        .as-bar-col.zero .b{background:#e5e7eb;}
+        /* ── Analytics screen ──────────────────────────────────────
+           Tokens first, then components. One accent (orange) for the
+           form's own numbers; green/amber/red only ever mean health. */
+        .as-analytics{
+          --ink:#111827; --ink-2:#4b5563; --ink-3:#9ca3af;
+          --line:#e8eaed; --line-2:#f1f5f9; --surface:#fff; --surface-2:#f8fafc;
+          --accent:#ee7a00; --accent-soft:#fff3e6;
+          --good:#15803d; --warn:#b45309; --bad:#b91c1c;
+          --mark:#6366f1;
+          --r:12px;
+          max-width:1180px;
+        }
+        .as-analytics h2{margin:0 0 2px;}
+        .as-analytics .as-sub{color:var(--ink-3);font-size:13px;margin:0 0 18px;}
 
-        /* ── Custom range ── */
-        .as-an-custom{display:flex;align-items:center;gap:6px;margin-left:4px;padding:3px 8px;border:1px solid #e5e7eb;border-radius:14px;background:#fff;}
-        .as-an-custom.active{border-color:#ee7a00;box-shadow:0 0 0 1px #ee7a00 inset;}
-        .as-an-custom label{font-size:11px;color:#9ca3af;font-weight:600;}
-        .as-an-custom input[type=date]{font-size:11.5px;height:26px;border:1px solid #e5e7eb;border-radius:8px;padding:0 6px;color:#475569;}
-        .as-an-custom .button{height:26px;line-height:24px;font-size:11.5px;}
+        /* Toolbar */
+        .as-toolbar{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);
+                    padding:10px 14px;margin-bottom:16px;display:flex;flex-direction:column;gap:8px;}
+        .as-toolbar-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+        .as-toolbar-key{font-size:10.5px;font-weight:700;color:var(--ink-3);text-transform:uppercase;
+                        letter-spacing:.07em;width:46px;flex-shrink:0;}
+        .as-chips{display:flex;gap:4px;flex-wrap:wrap;}
+        .as-chips a{font-size:12px;padding:5px 11px;border-radius:8px;color:var(--ink-2);text-decoration:none;
+                    font-weight:500;border:1px solid transparent;}
+        .as-chips a:hover{background:var(--surface-2);color:var(--ink);}
+        .as-chips a.active{background:var(--accent);color:#fff;font-weight:600;}
+        .as-chips a:focus-visible,.as-custom input:focus-visible,.as-pagefilter select:focus-visible{outline:2px solid var(--accent);outline-offset:1px;}
+        .as-custom{display:flex;align-items:center;gap:6px;margin-left:auto;padding:3px 4px 3px 10px;
+                   border-left:1px solid var(--line);}
+        .as-custom.active{background:var(--accent-soft);border-radius:8px;border-left-color:transparent;}
+        .as-custom label{font-size:11.5px;color:var(--ink-3);}
+        .as-custom input[type=date]{font-size:12px;height:28px;border:1px solid #d7dbe0;border-radius:7px;padding:0 6px;color:var(--ink-2);}
+        .as-pagefilter{display:flex;align-items:center;gap:8px;flex:1;}
+        .as-pagefilter select{font-size:12.5px;height:28px;min-width:260px;max-width:100%;border:1px solid #d7dbe0;
+                              border-radius:7px;padding:0 8px;color:var(--ink-2);}
+        .as-hint{font-size:11.5px;color:var(--ink-3);font-style:normal;}
 
-        /* ── Change markers on the daily chart ── */
-        .as-bar-col{position:relative;}
-        .as-ch-mark{position:absolute;top:-4px;bottom:0;left:50%;width:2px;margin-left:-1px;background:#6366f1;border-radius:2px;}
-        .as-ch-mark:before{content:"";position:absolute;top:-3px;left:-2px;width:6px;height:6px;border-radius:50%;background:#6366f1;}
-        .as-ch-mark.inline{position:static;display:inline-block;width:2px;height:10px;margin:0 4px -1px;}
-        .as-ch-legend{font-size:10.5px;color:#9ca3af;margin:8px 0 0;display:flex;align-items:center;gap:4px;flex-wrap:wrap;}
-        .as-ch-legend .sw{display:inline-block;width:10px;height:10px;border-radius:3px;background:#cbd5e1;}
-        .as-ch-legend .sw.before{background:#94a3b8;} .as-ch-legend .sw.after{background:#ee7a00;} .as-ch-legend .sw.day{background:#6366f1;}
-        .as-bar-col.win-before .b{background:#94a3b8;}
-        .as-bar-col.win-after  .b{background:#ee7a00;}
-        .as-bar-col.win-day    .b{background:#6366f1;opacity:.45;}
+        /* Summary: one headline, three supporting */
+        .as-sum{display:grid;grid-template-columns:minmax(260px,1fr) 2fr;gap:12px;margin-bottom:16px;}
+        .as-sum-hero{background:linear-gradient(135deg,#1f2937,#111827);color:#fff;border-radius:var(--r);padding:18px 20px;}
+        .as-sum-hero .k{font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#f0b071;}
+        .as-sum-hero .v{font-size:46px;font-weight:800;line-height:1.05;margin-top:4px;font-variant-numeric:tabular-nums;}
+        .as-sum-hero .v .u{font-size:22px;font-weight:600;margin-left:2px;color:#f0b071;}
+        .as-sum-hero .s{font-size:12px;color:#cbd5e1;margin-top:6px;}
+        .as-sum-side{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;}
+        .as-sum-cell{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);
+                     padding:18px 20px;display:flex;flex-direction:column;justify-content:center;}
+        .as-sum-cell .v{font-size:30px;font-weight:700;color:var(--ink);line-height:1;font-variant-numeric:tabular-nums;}
+        .as-sum-cell .k{font-size:10.5px;font-weight:700;color:var(--ink-3);text-transform:uppercase;letter-spacing:.07em;margin-top:7px;}
+        .as-sum-cell.hi .v{color:var(--accent);}
 
-        /* ── Change history ── */
+        /* Cards */
+        .as-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:20px 22px;margin-bottom:16px;}
+        .as-card-head{margin-bottom:16px;}
+        .as-card-head.with-aside{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;flex-wrap:wrap;}
+        .as-card-head h3{margin:0;font-size:15px;font-weight:700;color:var(--ink);}
+        .as-card-head p{margin:2px 0 0;font-size:12px;color:var(--ink-3);}
+        .as-card-aside{display:flex;gap:22px;text-align:right;}
+        .as-card-aside b{display:block;font-size:22px;font-weight:700;color:var(--ink);line-height:1;font-variant-numeric:tabular-nums;}
+        .as-card-aside div:first-child b{color:var(--accent);}
+        .as-card-aside span{font-size:10px;color:var(--ink-3);text-transform:uppercase;letter-spacing:.07em;font-weight:600;}
+
+        /* Funnel steps */
+        .as-step{display:grid;grid-template-columns:26px 1fr;gap:12px;padding:10px 10px 10px 6px;border-radius:9px;}
+        .as-step + .as-step{margin-top:2px;}
+        .as-step.is-worst{background:#fef4f4;}
+        .as-step-n{width:22px;height:22px;border-radius:50%;background:var(--surface-2);color:var(--ink-3);
+                   font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;margin-top:1px;}
+        .as-step.is-worst .as-step-n{background:#fde2e2;color:var(--bad);}
+        .as-step-top{display:flex;justify-content:space-between;align-items:baseline;gap:12px;}
+        .as-step-lbl{font-size:13px;color:var(--ink);font-weight:500;}
+        .as-step-cnt{font-size:14px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap;}
+        .as-step-cnt .of{font-size:11.5px;font-weight:600;color:var(--ink-3);margin-left:8px;}
+        .as-step-track{height:8px;border-radius:5px;background:var(--line-2);margin:7px 0 5px;overflow:hidden;}
+        .as-step-fill{height:100%;border-radius:5px;background:var(--accent);}
+        .as-step.is-worst .as-step-fill{background:#ef5f5f;}
+        .as-step.is-zero .as-step-fill{background:var(--line);}
+        .as-step.is-zero .as-step-lbl,.as-step.is-zero .as-step-cnt{color:var(--ink-3);}
+        .as-step-foot{display:flex;gap:12px;font-size:11.5px;color:var(--ink-3);align-items:center;flex-wrap:wrap;}
+        .as-step-foot .lost{color:var(--bad);font-weight:600;}
+        .as-step-foot .flag{background:#fde2e2;color:var(--bad);font-size:9.5px;font-weight:700;text-transform:uppercase;
+                            letter-spacing:.05em;padding:2px 7px;border-radius:999px;}
+
+        /* Daily chart */
+        .as-chart{position:relative;height:130px;padding-left:34px;}
+        .as-chart-grid{position:absolute;inset:0 0 0 34px;}
+        .as-chart-grid span{position:absolute;left:0;right:0;border-top:1px dashed var(--line);}
+        .as-chart-grid i{position:absolute;left:-34px;top:-7px;font-size:10px;color:var(--ink-3);font-style:normal;
+                         font-variant-numeric:tabular-nums;width:28px;text-align:right;}
+        .as-chart-bars{position:absolute;inset:0 0 0 34px;display:flex;align-items:flex-end;gap:2px;}
+        .as-bar{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;min-width:0;position:relative;}
+        .as-bar .b{width:100%;background:var(--accent);border-radius:3px 3px 0 0;}
+        .as-bar.zero .b{background:var(--line);}
+        .as-bar.peak .b{background:#c96400;}
+        .as-bar.win-before .b{background:#94a3b8;}
+        .as-bar.win-after .b{background:var(--accent);}
+        .as-bar.win-day .b{background:var(--mark);opacity:.4;}
+        .as-mark{position:absolute;top:-2px;bottom:0;left:50%;width:2px;margin-left:-1px;background:var(--mark);}
+        .as-mark:before{content:"";position:absolute;top:-4px;left:-2px;width:6px;height:6px;border-radius:50%;background:var(--mark);}
+        .as-chart-axis{display:flex;justify-content:space-between;font-size:10.5px;color:var(--ink-3);margin:6px 0 0 34px;}
+        .as-legend{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11px;color:var(--ink-3);margin:10px 0 0 34px;}
+        .as-legend .sw{display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--line);}
+        .as-legend .sw.before{background:#94a3b8;} .as-legend .sw.after{background:var(--accent);}
+        .as-legend .sw.day{background:var(--mark);opacity:.5;} .as-legend .sw.mark{background:var(--mark);width:3px;height:12px;border-radius:2px;}
+
+        /* Send health */
+        .as-health{display:flex;align-items:center;gap:22px;}
+        .as-health.tone-good{color:var(--good);} .as-health.tone-warn{color:var(--warn);} .as-health.tone-bad{color:var(--bad);}
+        .as-health-dial{position:relative;width:64px;height:64px;flex-shrink:0;}
+        .as-health-dial svg{width:64px;height:64px;transform:rotate(-90deg);}
+        .as-health-dial b{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;}
+        .as-health-text h3{margin:0;font-size:15px;font-weight:700;color:var(--ink);}
+        .as-health-text p{margin:3px 0 0;font-size:12.5px;color:var(--ink-2);}
+        .as-health-text .bad{color:var(--bad);}
+        .as-health-text .as-hint{display:block;margin-top:2px;}
+
+        /* Change history */
         .as-ch-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;}
-        .as-ch-list{margin-top:14px;border-top:1px solid #f1f5f9;}
-        .as-ch-row{border-bottom:1px solid #f1f5f9;}
-        .as-ch-row.is-comparing{background:#fff7ed;border-left:3px solid #ee7a00;}
-        .as-ch-row > summary{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 8px;cursor:pointer;font-size:12.5px;list-style:none;}
+        .as-ch-list{margin-top:14px;border-left:2px solid var(--line-2);padding-left:0;}
+        .as-ch-row{border-bottom:1px solid var(--line-2);}
+        .as-ch-row:last-child{border-bottom:0;}
+        .as-ch-row.is-comparing{background:var(--accent-soft);border-left:3px solid var(--accent);margin-left:-2px;}
+        .as-ch-row > summary{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:11px 10px;cursor:pointer;
+                             font-size:12.5px;list-style:none;}
         .as-ch-row > summary::-webkit-details-marker{display:none;}
-        .as-ch-row > summary:before{content:"▸";color:#9ca3af;font-size:10px;width:10px;flex-shrink:0;}
-        .as-ch-row[open] > summary:before{content:"▾";}
-        .as-ch-row > summary:hover{background:#f8fafc;}
-        .as-ch-row > summary:focus-visible{outline:2px solid #ee7a00;outline-offset:-2px;}
-        .as-ch-row .date{color:#64748b;width:86px;flex-shrink:0;}
-        .as-ch-row .title{font-weight:600;color:#1d2327;flex:1;min-width:180px;}
-        .as-ch-row .where{color:#9ca3af;font-size:11px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-        .as-ch-badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:10px;font-weight:700;letter-spacing:.03em;background:#f1f5f9;color:#475569;white-space:nowrap;}
+        .as-ch-row > summary:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--ink-3);
+                                    flex-shrink:0;margin-left:-13px;outline:3px solid #fff;}
+        .as-ch-row[open] > summary:before,.as-ch-row.is-comparing > summary:before{background:var(--accent);}
+        .as-ch-row > summary:hover{background:var(--surface-2);}
+        .as-ch-row > summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;}
+        .as-ch-row .date{color:var(--ink-3);width:84px;flex-shrink:0;font-variant-numeric:tabular-nums;}
+        .as-ch-row .title{font-weight:600;color:var(--ink);flex:1;min-width:170px;}
+        .as-ch-row .where{color:var(--ink-3);font-size:11px;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+        .as-ch-badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:10px;font-weight:700;
+                     letter-spacing:.03em;background:var(--line-2);color:var(--ink-2);white-space:nowrap;}
         .as-ch-badge.type{background:#eef2ff;color:#4338ca;}
-        .as-ch-badge.tone-good{background:#dcfce7;color:#15803d;}
-        .as-ch-badge.tone-bad{background:#fee2e2;color:#b91c1c;}
-        .as-ch-badge.tone-flat{background:#f1f5f9;color:#475569;}
-        .as-ch-badge.tone-muted{background:#f8fafc;color:#94a3b8;}
-        .as-ch-body{padding:4px 8px 16px 28px;font-size:12.5px;color:#374151;}
-        .as-ch-ba{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:10px;}
-        .as-ch-ba .k{display:block;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#9ca3af;margin-bottom:2px;}
-        .as-ch-ba p{margin:0;white-space:pre-wrap;}
-        .as-ch-det{margin:0 0 8px;color:#475569;white-space:pre-wrap;}
-        .as-ch-meta{margin:0 0 10px;font-size:11px;color:#9ca3af;}
+        .as-ch-badge.tone-good{background:#dcfce7;color:var(--good);}
+        .as-ch-badge.tone-bad{background:#fee2e2;color:var(--bad);}
+        .as-ch-badge.tone-flat{background:var(--line-2);color:var(--ink-2);}
+        .as-ch-badge.tone-muted{background:var(--surface-2);color:var(--ink-3);}
+        .as-ch-body{padding:2px 10px 16px 26px;font-size:12.5px;color:var(--ink-2);}
+        .as-ch-ba{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:10px;}
+        .as-ch-ba .k{display:block;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--ink-3);margin-bottom:2px;}
+        .as-ch-ba p{margin:0;white-space:pre-wrap;color:var(--ink);}
+        .as-ch-det{margin:0 0 8px;white-space:pre-wrap;}
+        .as-ch-meta{margin:0 0 10px;font-size:11px;color:var(--ink-3);}
         .as-ch-rowactions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
         .as-ch-rowactions form{display:inline;}
-        .as-ch-rowactions .delete{color:#b91c1c;}
+        .as-ch-rowactions .delete{color:var(--bad);}
         .as-ch-warn{background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:8px;padding:9px 12px;font-size:12px;margin:12px 0;}
 
-        /* ── Add / edit form ── */
-        .as-ch-form{background:#f8fafc;border:1px solid #e5e7eb;border-radius:10px;padding:14px 16px;margin:12px 0;}
-        .as-ch-form .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;}
+        /* Add / edit form */
+        .as-ch-form{background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin:12px 0;}
+        .as-ch-form .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;}
         .as-ch-form .grid.two{grid-template-columns:1fr 1fr;}
-        .as-ch-form p{margin:0 0 10px;}
-        .as-ch-form label{display:block;font-size:11px;font-weight:700;color:#475569;text-transform:uppercase;letter-spacing:.05em;margin-bottom:3px;}
-        .as-ch-form label .hint{text-transform:none;letter-spacing:0;font-weight:400;color:#9ca3af;}
-        .as-ch-form input[type=text],.as-ch-form input[type=date],.as-ch-form input[type=datetime-local],.as-ch-form select,.as-ch-form textarea{width:100%;font-size:12.5px;border:1px solid #d1d5db;border-radius:7px;padding:5px 8px;}
+        .as-ch-form p{margin:0 0 12px;}
+        .as-ch-form label{display:block;font-size:10.5px;font-weight:700;color:var(--ink-2);text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px;}
+        .as-ch-form label .hint{text-transform:none;letter-spacing:0;font-weight:400;color:var(--ink-3);}
+        .as-ch-form input[type=text],.as-ch-form input[type=datetime-local],.as-ch-form select,.as-ch-form textarea{
+          width:100%;font-size:13px;border:1px solid #d7dbe0;border-radius:8px;padding:6px 9px;background:#fff;}
+        .as-ch-form :is(input,select,textarea):focus-visible{outline:2px solid var(--accent);outline-offset:0;border-color:var(--accent);}
         .as-ch-form .submit{margin:4px 0 0;display:flex;gap:8px;}
 
-        /* ── Compare panel ── */
-        .as-ch-compare{border-color:#fed7aa;}
-        .as-ch-cmp-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;margin-bottom:12px;}
-        .as-ch-cmp-title{font-size:15px;font-weight:700;color:#ee7a00;}
-        .as-ch-cmp-sub{font-size:11.5px;color:#9ca3af;max-width:620px;line-height:1.6;}
+        /* Compare */
+        .as-ch-compare{border-color:#f6c389;box-shadow:0 0 0 3px #fff6ec;}
+        .as-ch-cmp-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;margin-bottom:14px;}
+        .as-ch-cmp-title{font-size:15px;font-weight:700;color:var(--ink);}
+        .as-ch-cmp-sub{font-size:11.5px;color:var(--ink-3);max-width:620px;line-height:1.6;margin-top:2px;}
         .as-ch-cmp-actions{display:flex;align-items:center;gap:8px;}
-        .as-ch-winpick{display:inline-flex;gap:3px;}
-        .as-ch-winpick a{font-size:11.5px;padding:4px 9px;border-radius:12px;border:1px solid #e5e7eb;color:#475569;text-decoration:none;background:#fff;}
-        .as-ch-winpick a.active{background:#ee7a00;border-color:#ee7a00;color:#fff;font-weight:600;}
-        .as-ch-verdict{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;border-radius:9px;padding:10px 14px;font-size:13px;margin-bottom:12px;}
+        .as-ch-winpick{display:inline-flex;gap:2px;background:var(--surface-2);padding:2px;border-radius:9px;}
+        .as-ch-winpick a{font-size:11.5px;padding:4px 10px;border-radius:7px;color:var(--ink-2);text-decoration:none;}
+        .as-ch-winpick a.active{background:var(--accent);color:#fff;font-weight:600;}
+        .as-ch-winpick a:focus-visible{outline:2px solid var(--accent);}
+        .as-ch-verdict{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;border-radius:9px;padding:11px 15px;font-size:13px;margin-bottom:14px;}
         .as-ch-verdict strong{font-size:14px;}
-        .as-ch-verdict span{font-size:12px;opacity:.85;}
+        .as-ch-verdict span{font-size:12px;opacity:.9;}
         .as-ch-verdict.tone-good{background:#dcfce7;color:#14532d;}
         .as-ch-verdict.tone-bad{background:#fee2e2;color:#7f1d1d;}
-        .as-ch-verdict.tone-flat{background:#f1f5f9;color:#334155;}
-        .as-ch-verdict.tone-muted{background:#f8fafc;color:#64748b;}
-        .as-ch-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px;}
-        .as-ch-stat{background:#f8fafc;border-radius:10px;padding:12px 14px;}
-        .as-ch-stat .lbl{font-size:10px;font-weight:700;color:#9ca3af;text-transform:uppercase;letter-spacing:.06em;}
-        .as-ch-stat .nums{display:flex;align-items:baseline;gap:6px;margin-top:6px;}
-        .as-ch-stat .b{font-size:15px;color:#94a3b8;font-weight:600;}
+        .as-ch-verdict.tone-flat{background:var(--line-2);color:#334155;}
+        .as-ch-verdict.tone-muted{background:var(--surface-2);color:var(--ink-2);}
+        .as-ch-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:18px;}
+        .as-ch-stat{background:var(--surface-2);border-radius:10px;padding:13px 15px;}
+        .as-ch-stat .lbl{font-size:10px;font-weight:700;color:var(--ink-3);text-transform:uppercase;letter-spacing:.06em;}
+        .as-ch-stat .nums{display:flex;align-items:baseline;gap:6px;margin-top:7px;font-variant-numeric:tabular-nums;}
+        .as-ch-stat .b{font-size:15px;color:var(--ink-3);font-weight:600;}
         .as-ch-stat .arrow{color:#cbd5e1;font-size:11px;}
-        .as-ch-stat .a{font-size:21px;font-weight:700;color:#1d2327;}
+        .as-ch-stat .a{font-size:22px;font-weight:700;color:var(--ink);}
         .as-ch-stat .delta{font-size:11px;font-weight:600;margin-top:3px;}
-        .as-ch-stat .delta.tone-good{color:#15803d;} .as-ch-stat .delta.tone-bad{color:#b91c1c;} .as-ch-stat .delta.tone-flat{color:#94a3b8;}
-        .as-ch-funnel{width:100%;border-collapse:collapse;font-size:12.5px;}
-        .as-ch-funnel th,.as-ch-funnel td{text-align:right;padding:7px 10px;border-bottom:1px solid #f1f5f9;}
-        .as-ch-funnel thead th{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:#9ca3af;}
+        .as-ch-stat .delta.tone-good{color:var(--good);} .as-ch-stat .delta.tone-bad{color:var(--bad);} .as-ch-stat .delta.tone-flat{color:var(--ink-3);}
+        .as-ch-funnel{width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums;}
+        .as-ch-funnel th,.as-ch-funnel td{text-align:right;padding:8px 10px;border-bottom:1px solid var(--line-2);}
+        .as-ch-funnel thead th{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:var(--ink-3);}
         .as-ch-funnel thead th:first-child{text-align:left;}
-        .as-ch-funnel th[scope=row]{text-align:left;font-weight:500;color:#374151;}
-        .as-ch-funnel td.tone-good{color:#15803d;font-weight:600;} .as-ch-funnel td.tone-bad{color:#b91c1c;font-weight:600;} .as-ch-funnel td.tone-flat{color:#94a3b8;}
-        .as-ch-caveat{font-size:11px;color:#9ca3af;margin:12px 0 0;line-height:1.6;}
+        .as-ch-funnel th[scope=row]{text-align:left;font-weight:500;color:var(--ink);}
+        .as-ch-funnel td.tone-good{color:var(--good);font-weight:600;}
+        .as-ch-funnel td.tone-bad{color:var(--bad);font-weight:600;}
+        .as-ch-funnel td.tone-flat{color:var(--ink-3);}
+        .as-ch-caveat{font-size:11px;color:var(--ink-3);margin:14px 0 0;line-height:1.6;}
 
-        /* ── Phone ── */
+        /* Phone */
         @media (max-width:782px){
-          .as-an-grid{grid-template-columns:1fr 1fr;}
-          .as-an-custom{width:100%;flex-wrap:wrap;border-radius:10px;}
-          .as-an-custom input[type=date]{flex:1;min-width:120px;}
-          .as-src-row{flex-wrap:wrap;}
-          .as-src-row .lbl{width:100%;}
+          .as-sum{grid-template-columns:1fr;}
+          .as-sum-side{grid-template-columns:repeat(3,1fr);}
+          .as-sum-cell{padding:13px;}
+          .as-sum-cell .v{font-size:22px;}
+          .as-toolbar-key{width:auto;}
+          .as-custom{margin-left:0;width:100%;border-left:0;padding-left:0;flex-wrap:wrap;}
+          .as-custom input[type=date]{flex:1;min-width:120px;}
+          .as-pagefilter select{min-width:0;width:100%;}
+          .as-card{padding:16px;}
+          .as-step{grid-template-columns:22px 1fr;gap:9px;padding:9px 2px;}
+          .as-step-top{flex-wrap:wrap;gap:2px;}
           .as-ch-stats{grid-template-columns:1fr 1fr;}
           .as-ch-ba,.as-ch-form .grid,.as-ch-form .grid.two{grid-template-columns:1fr;}
-          .as-ch-row > summary{gap:6px;}
           .as-ch-row .date{width:auto;}
           .as-ch-row .where{max-width:100%;}
-          .as-ch-body{padding-left:12px;}
+          .as-ch-body{padding-left:14px;}
           .as-ch-cmp-actions{width:100%;justify-content:space-between;}
-          .as-ch-funnel th,.as-ch-funnel td{padding:6px 4px;}
-          .as-an-page-bar select{min-width:0;width:100%;}
+          .as-ch-funnel th,.as-ch-funnel td{padding:7px 4px;}
+          .as-health{gap:14px;}
         }
         </style>
 
@@ -339,148 +425,133 @@ function as_render_analytics_tab() {
         ?>
 
         <?php if ( ! $ev_exists ): ?>
-        <div class="as-an-card" style="background:#fffbeb;border-color:#fde68a;color:#92400e;">
+        <div class="as-card" style="background:#fffbeb;border-color:#fde68a;color:#92400e;">
             ⏳ Analytics event tracking table is being set up. Data will appear here after the first form view is recorded.
         </div>
         <?php else: ?>
 
         <?php if ( $cmp ) { as_ch_render_compare( $cmp, $base_url ); } else { ?>
 
-        <!-- Summary tiles -->
-        <div class="as-an-grid">
-            <div class="as-an-tile"><div class="num"><?= $views ?></div><div class="lbl">Unique visitors</div></div>
-            <div class="as-an-tile"><div class="num"><?= $starts ?></div><div class="lbl">Started the form</div></div>
-            <div class="as-an-tile hi"><div class="num"><?= $submitted ?></div><div class="lbl">Submitted</div></div>
-            <div class="as-an-tile"><div class="num"><?= $conv ?>%</div><div class="lbl">Views → submit</div></div>
-        </div>
+        <!-- Summary -->
+        <section class="as-sum" aria-label="Summary">
+            <div class="as-sum-hero">
+                <div class="k">Conversion</div>
+                <div class="v"><?= number_format( (float) $metrics['conv'], 1 ) ?><span class="u">%</span></div>
+                <div class="s"><?= number_format( $submitted ) ?> of <?= number_format( $views ) ?> visitors sent the form</div>
+            </div>
+            <div class="as-sum-side">
+                <div class="as-sum-cell"><div class="v"><?= number_format( $views ) ?></div><div class="k">Visitors</div></div>
+                <div class="as-sum-cell"><div class="v"><?= number_format( $starts ) ?></div><div class="k">Started</div></div>
+                <div class="as-sum-cell hi"><div class="v"><?= number_format( $submitted ) ?></div><div class="k">Submitted</div></div>
+            </div>
+        </section>
 
         <!-- Funnel -->
-        <div class="as-an-card">
-            <div style="font-size:15px;font-weight:700;color:#ee7a00;margin-bottom:3px;">Funnel — Vehicle Shipping Quote</div>
-            <div style="font-size:11.5px;color:#9ca3af;margin-bottom:16px;">How each visitor moves from reaching the page to submitting the form. <?= esc_html( $range['label'] ) ?>.<?= $page_f !== '' ? ' Filtered to ' . esc_html( $page_f ) . '.' : '' ?></div>
+        <section class="as-card">
+            <header class="as-card-head">
+                <h3>Where people drop</h3>
+                <p>Each step as a share of the one above it. <?= esc_html( $range['label'] ) ?><?= $page_f !== '' ? ' · ' . esc_html( $page_f ) : '' ?>.</p>
+            </header>
             <?php
-            $funnel_rows = [
-                [ 'lbl' => 'Reached the vehicle shipping quote page', 'cnt' => $views ],
-                [ 'lbl' => 'Started the form (first interaction)',   'cnt' => $starts ],
-            ];
-            foreach ( $canon as $key => $lbl ) {
-                $funnel_rows[] = [ 'lbl' => $lbl, 'cnt' => $step_cnts[ $key ] ?? 0 ];
-            }
-            $funnel_rows[] = [ 'lbl' => 'Submitted form (became a lead)', 'cnt' => $submitted ];
+            [ $funnel_rows, $worst ] = as_an_funnel_rows( $metrics );
             $fmax = max( 1, max( array_column( $funnel_rows, 'cnt' ) ) );
-
-            /* Step-to-step conversion: what share of the previous step carried on,
-               and how many were lost there. The biggest loss is flagged, since
-               that is the step worth rewriting. */
-            $top   = (int) ( $funnel_rows[0]['cnt'] ?? 0 );
-            $worst = -1; $worst_lost = 0;
-            foreach ( $funnel_rows as $i => $row ) {
-                $cnt  = (int) $row['cnt'];
-                $prev = $i === 0 ? $cnt : (int) $funnel_rows[ $i - 1 ]['cnt'];
-                $funnel_rows[ $i ]['of_prev'] = $prev > 0 ? round( $cnt / $prev * 100 ) : 0;
-                $funnel_rows[ $i ]['of_top']  = $top  > 0 ? round( $cnt / $top  * 100 ) : 0;
-                $funnel_rows[ $i ]['lost']    = $i === 0 ? 0 : max( 0, $prev - $cnt );
-                if ( $i > 0 && $funnel_rows[ $i ]['lost'] > $worst_lost ) {
-                    $worst_lost = $funnel_rows[ $i ]['lost'];
-                    $worst      = $i;
-                }
-            }
-
             foreach ( $funnel_rows as $i => $row ):
-                $cnt  = (int) $row['cnt'];
-                $pct  = round( $cnt / $fmax * 100 );
-                $zero = $cnt === 0;
+                $cnt = (int) $row['cnt'];
             ?>
-            <div class="as-src-row <?= $zero ? 'is-zero' : '' ?>">
-                <span class="lbl">
-                    <?= esc_html( $row['lbl'] ) ?>
-                    <?php if ( $i === $worst ): ?><span class="worst">biggest drop-off</span><?php endif; ?>
+            <div class="as-step <?= $i === $worst ? 'is-worst' : '' ?> <?= $cnt === 0 ? 'is-zero' : '' ?>">
+                <div class="as-step-n"><?= $i + 1 ?></div>
+                <div class="as-step-main">
+                    <div class="as-step-top">
+                        <span class="as-step-lbl"><?= esc_html( $row['lbl'] ) ?></span>
+                        <span class="as-step-cnt"><?= number_format( $cnt ) ?><span class="of"><?= (int) $row['of_top'] ?>%</span></span>
+                    </div>
+                    <div class="as-step-track"><div class="as-step-fill" style="width:<?= max( round( $cnt / $fmax * 100 ), 1 ) ?>%"></div></div>
                     <?php if ( $i > 0 ): ?>
-                        <small>
-                            <?= (int) $row['of_prev'] ?>% carried on from the step above<?php
-                            if ( $row['lost'] > 0 ) : ?> · <span class="lost">&minus;<?= (int) $row['lost'] ?> left here</span><?php endif; ?>
-                        </small>
+                    <div class="as-step-foot">
+                        <span><?= (int) $row['of_prev'] ?>% continued</span>
+                        <?php if ( $row['lost'] > 0 ): ?>
+                            <span class="lost"><?= number_format( (int) $row['lost'] ) ?> left here</span>
+                        <?php endif; ?>
+                        <?php if ( $i === $worst ): ?><span class="flag">biggest drop</span><?php endif; ?>
+                    </div>
                     <?php endif; ?>
-                </span>
-                <div class="bar"><div class="fill" style="width:<?= max( $pct, 2 ) ?>%;"></div></div>
-                <span class="cnt"><?= $cnt ?></span>
-                <span class="pct"><?= (int) $row['of_top'] ?>%</span>
+                </div>
             </div>
             <?php endforeach; ?>
-            <div style="font-size:11px;color:#9ca3af;margin-top:10px;">
-                The right-hand figure is the share of everyone who reached the page. The grey line under each step is how many of the previous step carried on.
-            </div>
-        </div>
+        </section>
 
         <?php } /* end normal (non-compare) tiles + funnel */ ?>
 
         <!-- Daily submissions -->
-        <div class="as-an-card">
-            <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:14px;gap:20px;">
+        <section class="as-card">
+            <header class="as-card-head with-aside">
                 <div>
-                    <div style="font-size:15px;font-weight:700;color:#1d2327;">Daily Submissions</div>
-                    <div style="font-size:11.5px;color:#9ca3af;">
-                        <?= $page_f !== '' ? 'Completions on this landing page per day' : 'Form submissions per day' ?> ·
-                        <?= $cmp ? esc_html( $chart_from . ' → ' . $chart_to . ' (both comparison windows)' ) : esc_html( $range['label'] ) ?>
+                    <h3>Over time</h3>
+                    <p><?= $page_f !== '' ? 'Completions on this page per day' : 'Submissions per day' ?> ·
+                       <?= $cmp ? esc_html( $chart_from . ' → ' . $chart_to . ', both comparison windows' ) : esc_html( $range['label'] ) ?></p>
+                </div>
+                <div class="as-card-aside">
+                    <div><b><?= number_format( $submitted ) ?></b><span>total</span></div>
+                    <div><b><?= (int) $daily_max ?></b><span>peak day</span></div>
+                </div>
+            </header>
+
+            <div class="as-chart">
+                <div class="as-chart-grid" aria-hidden="true">
+                    <span style="bottom:100%"><i><?= (int) $daily_max ?></i></span>
+                    <span style="bottom:50%"><i><?= (int) round( $daily_max / 2 ) ?></i></span>
+                    <span style="bottom:0"><i>0</i></span>
+                </div>
+                <div class="as-chart-bars">
+                <?php foreach ( $daily_filled as $d ):
+                    $side = '';
+                    if ( $cmp ) {
+                        if ( $d['date'] >= $cmp['windows']['before'][0] && $d['date'] <= $cmp['windows']['before'][1] ) $side = 'win-before';
+                        elseif ( $d['date'] >= $cmp['windows']['after'][0] && $d['date'] <= $cmp['windows']['after'][1] ) $side = 'win-after';
+                        elseif ( $d['date'] === $cmp['windows']['change_day'] ) $side = 'win-day';
+                    }
+                    $mark  = $marks[ $d['date'] ] ?? [];
+                    $peak  = $d['cnt'] === (int) $daily_max && $d['cnt'] > 0;
+                    $title = $d['day'] . ': ' . $d['cnt'] . ( $mark ? ' — ' . implode( '; ', $mark ) : '' );
+                ?>
+                    <div class="as-bar <?= $d['cnt'] === 0 ? 'zero' : '' ?> <?= esc_attr( $side ) ?> <?= $peak ? 'peak' : '' ?>" title="<?= esc_attr( $title ) ?>">
+                        <?php if ( $mark ): ?><span class="as-mark" title="<?= esc_attr( $d['day'] . ' — ' . implode( '; ', $mark ) ) ?>" aria-hidden="true"></span><?php endif; ?>
+                        <div class="b" style="height:<?= $d['cnt'] > 0 ? max( round( $d['cnt'] / $daily_max * 100 ), 3 ) : 2 ?>%"></div>
                     </div>
-                </div>
-                <div style="display:flex;gap:20px;">
-                    <div style="text-align:right;"><div style="font-size:24px;font-weight:700;color:#ee7a00;line-height:1;"><?= $submitted ?></div><div style="font-size:10px;color:#9ca3af;text-transform:uppercase;letter-spacing:.06em;margin-top:5px;font-weight:600;">Total</div></div>
-                    <div style="text-align:right;"><div style="font-size:24px;font-weight:700;color:#1d2327;line-height:1;"><?= (int) $daily_max ?></div><div style="font-size:10px;color:#9ca3af;text-transform:uppercase;letter-spacing:.06em;margin-top:5px;font-weight:600;">Peak day</div></div>
+                <?php endforeach; ?>
                 </div>
             </div>
-            <div class="as-bar-chart">
-            <?php foreach ( $daily_filled as $d ):
-                $side = '';
-                if ( $cmp ) {
-                    if ( $d['date'] >= $cmp['windows']['before'][0] && $d['date'] <= $cmp['windows']['before'][1] ) $side = 'win-before';
-                    elseif ( $d['date'] >= $cmp['windows']['after'][0] && $d['date'] <= $cmp['windows']['after'][1] ) $side = 'win-after';
-                    elseif ( $d['date'] === $cmp['windows']['change_day'] ) $side = 'win-day';
-                }
-                $mark  = $marks[ $d['date'] ] ?? [];
-                $title = $d['day'] . ': ' . $d['cnt'] . ( $mark ? ' — ' . implode( '; ', $mark ) : '' );
-            ?>
-                <div class="as-bar-col <?= $d['cnt'] === 0 ? 'zero' : '' ?> <?= esc_attr( $side ) ?>" title="<?= esc_attr( $title ) ?>">
-                    <?php if ( $mark ): ?>
-                        <span class="as-ch-mark" title="<?= esc_attr( $d['day'] . ' — ' . implode( '; ', $mark ) ) ?>" aria-hidden="true"></span>
-                    <?php endif; ?>
-                    <div class="b" style="height:<?= $d['cnt'] > 0 ? round( $d['cnt'] / $daily_max * 100 ) : 4 ?>%;"></div>
-                </div>
-            <?php endforeach; ?>
-            </div>
-            <?php if ( $marks && ! $cmp ): ?>
-                <p class="as-ch-legend"><span class="as-ch-mark inline" aria-hidden="true"></span> a logged change — hover a marker for its title</p>
-            <?php elseif ( $cmp ): ?>
-                <p class="as-ch-legend"><span class="sw before"></span> before &nbsp; <span class="sw day"></span> change day (not counted) &nbsp; <span class="sw after"></span> after</p>
-            <?php endif; ?>
-            <div style="display:flex;justify-content:space-between;font-size:10px;color:#9ca3af;margin-top:6px;">
+            <div class="as-chart-axis">
                 <span><?= esc_html( $daily_filled[0]['day'] ) ?></span>
                 <span><?= esc_html( $daily_filled[ count( $daily_filled ) - 1 ]['day'] ) ?></span>
             </div>
-        </div>
+            <?php if ( $cmp ): ?>
+                <p class="as-legend"><span class="sw before"></span> before <span class="sw day"></span> change day, not counted <span class="sw after"></span> after</p>
+            <?php elseif ( $marks ): ?>
+                <p class="as-legend"><span class="sw mark"></span> a logged change — hover for its title</p>
+            <?php endif; ?>
+        </section>
 
         <?php as_ch_render_section( $range, $page_f, $base_url, $cmp_id ); ?>
 
         <!-- GHL send health -->
-        <?php $ok_pct = $entries_cnt > 0 ? round( $entries_ok / $entries_cnt * 100 ) : 100; ?>
-        <div class="as-an-card">
-            <div style="font-size:15px;font-weight:700;color:#1d2327;margin-bottom:3px;">GHL Send Health</div>
-            <div style="font-size:11.5px;color:#9ca3af;margin-bottom:14px;">Percentage of submissions that reached GoHighLevel successfully. <?= esc_html( $range['label'] ) ?>.<?= $page_f !== '' ? ' Covers all pages — sends are not split by landing page.' : '' ?></div>
-            <div style="display:flex;align-items:center;gap:24px;">
-                <div style="position:relative;width:72px;height:72px;flex-shrink:0;">
-                    <svg viewBox="0 0 36 36" style="width:72px;height:72px;transform:rotate(-90deg);">
-                        <circle cx="18" cy="18" r="15.9" fill="none" stroke="#f3f4f6" stroke-width="3.5"/>
-                        <circle cx="18" cy="18" r="15.9" fill="none" stroke="<?= $ok_pct>=90?'#16a34a':($ok_pct>=70?'#f59e0b':'#dc2626') ?>" stroke-width="3.5" stroke-dasharray="<?= $ok_pct ?> 100" stroke-linecap="round"/>
-                    </svg>
-                    <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;color:<?= $ok_pct>=90?'#16a34a':($ok_pct>=70?'#f59e0b':'#dc2626') ?>;"><?= $ok_pct ?>%</div>
-                </div>
-                <div style="display:flex;flex-direction:column;gap:6px;">
-                    <div style="font-size:13px;color:#374151;">✓ <strong><?= $entries_ok ?></strong> sent successfully</div>
-                    <div style="font-size:13px;color:#374151;">✗ <strong><?= $entries_err ?></strong> failed</div>
-                    <div style="font-size:11px;color:#9ca3af;">All time: <?= $entries_all ?> submissions</div>
-                </div>
+        <?php $ok_pct = $entries_cnt > 0 ? round( $entries_ok / $entries_cnt * 100 ) : 100;
+              $tone   = $ok_pct >= 90 ? 'good' : ( $ok_pct >= 70 ? 'warn' : 'bad' ); ?>
+        <section class="as-card as-health tone-<?= esc_attr( $tone ) ?>">
+            <div class="as-health-dial" style="--pct:<?= (int) $ok_pct ?>">
+                <svg viewBox="0 0 36 36" aria-hidden="true">
+                    <circle cx="18" cy="18" r="15.9" fill="none" stroke="currentColor" stroke-opacity=".15" stroke-width="3.5"/>
+                    <circle cx="18" cy="18" r="15.9" fill="none" stroke="currentColor" stroke-width="3.5" stroke-dasharray="<?= (int) $ok_pct ?> 100" stroke-linecap="round"/>
+                </svg>
+                <b><?= (int) $ok_pct ?>%</b>
             </div>
-        </div>
+            <div class="as-health-text">
+                <h3>Reaching GoHighLevel</h3>
+                <p><strong><?= number_format( $entries_ok ) ?></strong> sent<?php if ( $entries_err > 0 ): ?>, <strong class="bad"><?= number_format( $entries_err ) ?></strong> failed and need a call<?php endif; ?> · <?= esc_html( $range['label'] ) ?>
+                   <?= $page_f !== '' ? ' · counted across all pages' : '' ?></p>
+                <p class="as-hint"><?= number_format( $entries_all ) ?> submissions all time</p>
+            </div>
+        </section>
 
         <?php endif; ?>
     </div>
