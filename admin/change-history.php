@@ -476,3 +476,95 @@ function as_ch_render_form( string $id, array $c, array $range, string $page_f )
     </form>
     <?php
 }
+
+/* ── Settings changes log themselves ──────────────────────────
+   Every field on the Settings screen, named the way the screen names it.
+   'secret' fields are recorded as changed without their values: an API key
+   must never end up in a shared history that the dashboard also reads. */
+function as_ch_settings_fields(): array {
+    return [
+        'as_ghl_api_key'         => [ 'GoHighLevel API key',       'secret'  ],
+        'as_ghl_location_id'     => [ 'GoHighLevel location ID',   'secret'  ],
+        'as_cf_move_type'        => [ 'Move Type field',           'mapping' ],
+        'as_cf_pickup_date'      => [ 'Pickup Date field',         'mapping' ],
+        'as_cf_from_city'        => [ 'From City field',           'mapping' ],
+        'as_cf_to_city'          => [ 'To City field',             'mapping' ],
+        'as_cf_vehicle_type'     => [ 'Vehicle Type field',        'mapping' ],
+        'as_cf_vehicle_status'   => [ 'Vehicle Status field',      'mapping' ],
+        'as_cf_vehicle_modified' => [ 'Vehicle Modified field',    'mapping' ],
+        'as_cf_vehicle_year'     => [ 'Vehicle Year field',        'mapping' ],
+        'as_cf_vehicle_make'     => [ 'Vehicle Make field',        'mapping' ],
+        'as_cf_vehicle_model'    => [ 'Vehicle Model field',       'mapping' ],
+        'as_cf_referral_source'  => [ 'How Did You Find Us field', 'mapping' ],
+        'as_cf_is_dealer'        => [ 'Is Dealer field',           'mapping' ],
+        'as_cf_utm_medium'       => [ 'UTM medium field',          'mapping' ],
+        'as_cf_utm_campaign'     => [ 'UTM campaign field',        'mapping' ],
+        'as_cf_utm_content'      => [ 'UTM content field',         'mapping' ],
+        'as_cf_utm_keyword'      => [ 'UTM keyword field',         'mapping' ],
+        'as_cf_utm_term'         => [ 'UTM term field',            'mapping' ],
+        'as_cf_gclid'            => [ 'GCLID field',               'mapping' ],
+        'as_cf_latest_form_date' => [ 'Latest Form Date field',    'mapping' ],
+        'as_utm_folder_id'       => [ 'UTM folder',                'mapping' ],
+    ];
+}
+
+/**
+ * Compare the settings before and after a save and log what moved.
+ *
+ * One entry per field, except when several change at once — pasting a set of
+ * field IDs would otherwise bury the history under a dozen near-identical
+ * rows, so that becomes a single entry naming them. Returns how many entries
+ * were written.
+ */
+function as_ch_log_settings_diff( array $before, array $after ): int {
+    if ( ! function_exists( 'cb_log_change' ) ) return 0;
+
+    $fields  = as_ch_settings_fields();
+    $changed = [];
+    foreach ( $fields as $opt => [ $label, $kind ] ) {
+        $was = trim( (string) ( $before[ $opt ] ?? '' ) );
+        $now = trim( (string) ( $after[ $opt ]  ?? '' ) );
+        if ( $was === $now ) continue;
+        $changed[] = [ 'label' => $label, 'kind' => $kind, 'was' => $was, 'now' => $now ];
+    }
+    if ( ! $changed ) return 0;
+
+    /* A value worth showing, or a description when it must not be shown. */
+    $show = function ( array $c, string $which ): string {
+        $v = $c[ $which ];
+        if ( $c['kind'] === 'secret' ) return $v === '' ? 'not set' : 'set (value not stored here)';
+        return $v === '' ? 'not set' : $v;
+    };
+
+    try {
+        if ( count( $changed ) > 3 ) {
+            $names = implode( ', ', wp_list_pluck( $changed, 'label' ) );
+            cb_log_change( [
+                'date'    => current_time( 'Y-m-d H:i' ),
+                'form'    => 'vehicle_quote',
+                'type'    => 'form',
+                'title'   => sprintf( 'Form settings: %d fields changed', count( $changed ) ),
+                'before'  => '',
+                'after'   => $names,
+                'details' => 'Saved in WordPress admin (AutoShippers Forms settings). Values are not listed for a bulk edit.',
+                'source'  => 'auto',
+            ] );
+            return 1;
+        }
+        foreach ( $changed as $c ) {
+            cb_log_change( [
+                'date'    => current_time( 'Y-m-d H:i' ),
+                'form'    => 'vehicle_quote',
+                'type'    => 'form',
+                'title'   => 'Form settings: ' . $c['label'] . ' changed',
+                'before'  => $show( $c, 'was' ),
+                'after'   => $show( $c, 'now' ),
+                'details' => 'Saved in WordPress admin (AutoShippers Forms settings).',
+                'source'  => 'auto',
+            ] );
+        }
+        return count( $changed );
+    } catch ( \Throwable $e ) {
+        return 0;   /* the history must never break a save */
+    }
+}

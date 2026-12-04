@@ -19,8 +19,18 @@ function as_save_settings(): void {
         'as_utm_folder_id',
     ];
 
+    /* Snapshot first, so the save can describe itself in the change history. */
+    $before = [];
+    foreach ( $text_options as $opt ) $before[ $opt ] = (string) get_option( $opt, '' );
+
+    $after = [];
     foreach ( $text_options as $opt ) {
-        update_option( $opt, sanitize_text_field( $_POST[ $opt ] ?? '' ) );
+        $after[ $opt ] = sanitize_text_field( $_POST[ $opt ] ?? '' );
+        update_option( $opt, $after[ $opt ] );
+    }
+
+    if ( function_exists( 'as_ch_log_settings_diff' ) ) {
+        as_ch_log_settings_diff( $before, $after );
     }
 
     /* Banner copy is saved separately so each edit can be logged */
