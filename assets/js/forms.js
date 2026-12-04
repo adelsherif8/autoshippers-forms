@@ -11,8 +11,19 @@
       return id;
     } catch ( e ) { return Math.random().toString( 36 ).slice( 2 ) + Date.now().toString( 36 ); }
   } )();
+  /* Is this the preview page?
+     wp_localize_script sends every value as a string, so a plain 0 arrives as
+     "0" — which is truthy in JavaScript. Testing it loosely silently switched
+     both the analytics tracker and the unfinished-fill saver off on every
+     page from 1.0.54 to 1.0.56. Compare explicitly, and accept either shape. */
+  function asIsPreview() {
+    if ( ! window.asData ) return false;
+    var p = asData.preview;
+    return p === '1' || p === 1 || p === true;
+  }
+
   function asTrack( ev, sk ) {
-    if ( window.asData && asData.preview ) return;   /* preview page doesn't count */
+    if ( asIsPreview() ) return;   /* the preview page is not real traffic */
     try {
       var fd = new FormData();
       fd.append( 'action',     'as_track' );
@@ -59,7 +70,7 @@
   function asSavePartial( wrap, stepKey, useBeacon ) {
     try {
       if ( wrap.dataset.asDone === '1' ) return;   /* already submitted */
-      if ( asData.preview ) return;
+      if ( asIsPreview() ) return;
       var fd = new FormData();
       fd.append( 'action',     'as_partial' );
       fd.append( 'session_id', _asSid );

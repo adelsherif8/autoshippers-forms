@@ -126,7 +126,8 @@ function as_enqueue_frontend() {
         'nonce'     => wp_create_nonce( 'as_submit' ),
         'itiUtils'  => $iti . 'js/utils.js',
         'pageId'    => (int) get_queried_object_id(),
-        'preview'   => isset( $_GET['as_preview'] ) ? 1 : 0,   /* preview page: no analytics / unfinished fills */
+        /* '1' or '' — never '0', which is a truthy string once localized. */
+        'preview'   => isset( $_GET['as_preview'] ) ? '1' : '',   /* preview page: no analytics / unfinished fills */
     ] );
 }
 
