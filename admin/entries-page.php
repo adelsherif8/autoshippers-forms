@@ -224,6 +224,7 @@ function as_render_entry_detail( array $entry ): void {
         'vehicle_type'      => 'Vehicle type',
         'vehicle_status'    => 'Vehicle status',
         'vehicle_modified'  => 'Vehicle modified',
+        'vehicle_ymm'       => 'Vehicle (as typed)',
         'vehicle_year'      => 'Vehicle year',
         'vehicle_make'      => 'Vehicle make',
         'vehicle_model'     => 'Vehicle model',
@@ -295,7 +296,7 @@ function as_render_entry_detail( array $entry ): void {
             </div>
 
             <?php
-            $form_keys = [ 'move_type','pickup_date','from_city','to_city','vehicle_type','vehicle_status','vehicle_modified','vehicle_year','vehicle_make','vehicle_model','referral_source','is_dealer','company_name' ];
+            $form_keys = [ 'move_type','pickup_date','from_city','to_city','vehicle_type','vehicle_status','vehicle_modified','vehicle_ymm','vehicle_year','vehicle_make','vehicle_model','referral_source','is_dealer','company_name' ];
             $has_form  = false;
             foreach ( $form_keys as $k ) { if ( ! empty( $data[ $k ] ) ) { $has_form = true; break; } }
             ?>

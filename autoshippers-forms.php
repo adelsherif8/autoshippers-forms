@@ -76,7 +76,7 @@ function as_render_vehicle_quote( $atts, array $defaults ): string {
         'logo'    => $defaults['logo'],
         'trust'   => $defaults['trust'],
         'contact' => $defaults['contact'],
-        'modified' => '',   /* cards | checkbox | options — hidden when empty */
+        'modified' => 'cards',   /* option A, the client's pick: Yes / No, required. '' hides it */
     ], (array) $atts );
     $modified_style = in_array( $atts['modified'], [ 'cards', 'checkbox', 'options' ], true ) ? $atts['modified'] : '';
 

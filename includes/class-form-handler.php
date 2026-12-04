@@ -329,6 +329,15 @@ class AS_Form_Handler {
         $is_dealer = $p['is_dealer'] !== '' ? 'Yes' : 'No';
         $modified  = $this->modified_answer( $p['vehicle_modified_style'], $p['vehicle_modified'] );
 
+        /* The form asks for the vehicle on one line now. GoHighLevel still has
+           a field each for year, make and model, and the lead email reads all
+           three, so the line is split back out. A page cached from before the
+           change still posts the three fields: those win when present. */
+        $ymm = $this->split_vehicle( $p['vehicle_ymm'] );
+        foreach ( [ 'vehicle_year', 'vehicle_make', 'vehicle_model' ] as $k ) {
+            if ( trim( (string) $p[ $k ] ) === '' ) $p[ $k ] = $ymm[ $k ];
+        }
+
         /* Build custom fields. UTMs come from the canonical scad_tracking_params
            keys (utmcampaign_custom, utmmedium_custom, …). We still write to the
            existing utm_medium / utm_campaign / utm_content / utm_keyword admin
@@ -341,6 +350,7 @@ class AS_Form_Handler {
             'as_cf_vehicle_type'      => $p['vehicle_type'],
             'as_cf_vehicle_status'    => $p['vehicle_status'],
             'as_cf_vehicle_modified'  => $modified,
+            'as_cf_vehicle'           => trim( $p['vehicle_ymm'] ) !== '' ? $p['vehicle_ymm'] : trim( implode( ' ', array_filter( [ $p['vehicle_year'], $p['vehicle_make'], $p['vehicle_model'] ] ) ) ),
             'as_cf_vehicle_year'      => $p['vehicle_year'],
             'as_cf_vehicle_make'      => $p['vehicle_make'],
             'as_cf_vehicle_model'     => $p['vehicle_model'],
@@ -387,6 +397,7 @@ class AS_Form_Handler {
             'vehicle_type'   => $p['vehicle_type'],
             'vehicle_status' => $p['vehicle_status'],
             'vehicle_modified' => $modified,
+            'vehicle_ymm'    => $p['vehicle_ymm'],
             'vehicle_year'   => $p['vehicle_year'],
             'vehicle_make'   => $p['vehicle_make'],
             'vehicle_model'  => $p['vehicle_model'],
@@ -509,11 +520,34 @@ class AS_Form_Handler {
         }
         return '';
     }
+    /* "2018 Honda Civic" → year 2018, make Honda, model Civic.
+       A four-digit year anywhere wins; the next word is the make and the rest
+       is the model. With no year, the first word is the make. Whatever cannot
+       be read is left empty rather than guessed — the line the visitor typed
+       is kept whole in the entry and in the Vehicle field either way. */
+    private function split_vehicle( string $raw ): array {
+        $out = [ 'vehicle_year' => '', 'vehicle_make' => '', 'vehicle_model' => '' ];
+        $txt = trim( (string) preg_replace( '/\s+/', ' ', str_replace( [ ',', '/' ], ' ', $raw ) ) );
+        if ( $txt === '' ) return $out;
+
+        if ( preg_match( '/\b(19|20)\d{2}\b/', $txt, $m, PREG_OFFSET_CAPTURE ) ) {
+            $out['vehicle_year'] = $m[0][0];
+            $txt = substr( $txt, 0, $m[0][1] ) . ' ' . substr( $txt, $m[0][1] + strlen( $m[0][0] ) );
+            $txt = trim( (string) preg_replace( '/\s+/', ' ', $txt ) );
+        }
+        if ( $txt === '' ) return $out;
+
+        $parts = explode( ' ', $txt );
+        $out['vehicle_make']  = array_shift( $parts );
+        $out['vehicle_model'] = implode( ' ', $parts );
+        return $out;
+    }
+
     private function sanitize_post(): array {
         $keys = [
             'move_type', 'pickup_date', 'from_city', 'from_other',
             'to_city', 'to_other', 'vehicle_type', 'vehicle_status', 'vehicle_modified', 'vehicle_modified_style',
-            'vehicle_year', 'vehicle_make', 'vehicle_model',
+            'vehicle_ymm', 'vehicle_year', 'vehicle_make', 'vehicle_model',
             'referral_source', 'referral_other', 'is_dealer', 'company_name',
             'first_name', 'last_name', 'email', 'phone',
             'utmcampaign_custom', 'utmmedium_custom', 'utmcontent_custom',

@@ -42,6 +42,7 @@ function as_ghl_field_definitions() {
         [ 'name' => 'Vehicle Type',     'key' => 'vehicle_type',     'option' => 'as_cf_vehicle_type' ],
         [ 'name' => 'Vehicle Status',   'key' => 'vehicle_status',   'option' => 'as_cf_vehicle_status' ],
         [ 'name' => 'Vehicle Modified', 'key' => 'vehicle_modified', 'option' => 'as_cf_vehicle_modified' ],
+        [ 'name' => 'Vehicle',          'key' => 'vehicle',          'option' => 'as_cf_vehicle' ],
         [ 'name' => 'Vehicle Year',     'key' => 'vehicle_year',     'option' => 'as_cf_vehicle_year' ],
         [ 'name' => 'Vehicle Make',     'key' => 'vehicle_make',     'option' => 'as_cf_vehicle_make' ],
         [ 'name' => 'Vehicle Model',    'key' => 'vehicle_model',    'option' => 'as_cf_vehicle_model' ],

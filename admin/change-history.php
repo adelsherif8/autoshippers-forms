@@ -492,6 +492,7 @@ function as_ch_settings_fields(): array {
         'as_cf_vehicle_type'     => [ 'Vehicle Type field',        'mapping' ],
         'as_cf_vehicle_status'   => [ 'Vehicle Status field',      'mapping' ],
         'as_cf_vehicle_modified' => [ 'Vehicle Modified field',    'mapping' ],
+        'as_cf_vehicle'          => [ 'Vehicle field',             'mapping' ],
         'as_cf_vehicle_year'     => [ 'Vehicle Year field',        'mapping' ],
         'as_cf_vehicle_make'     => [ 'Vehicle Make field',        'mapping' ],
         'as_cf_vehicle_model'    => [ 'Vehicle Model field',       'mapping' ],
