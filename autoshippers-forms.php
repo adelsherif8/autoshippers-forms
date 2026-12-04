@@ -34,6 +34,8 @@ new AS_Updater( AS_GITHUB_REPO, __FILE__, AS_VERSION );
 require_once AS_DIR . 'admin/admin-page.php';
 require_once AS_DIR . 'admin/entries-page.php';
 require_once AS_DIR . 'admin/partials-page.php';
+require_once AS_DIR . 'admin/analytics-metrics.php';
+require_once AS_DIR . 'admin/change-history.php';
 require_once AS_DIR . 'admin/analytics-page.php';
 require_once AS_DIR . 'admin/instructions-page.php';
 

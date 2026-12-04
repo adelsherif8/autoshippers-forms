@@ -1,0 +1,112 @@
+<?php
+/**
+ * The numbers behind the Analytics screen, in one place.
+ *
+ * The normal view and the before/after comparison both read through here, so
+ * a window can never be counted one way in one place and another way in
+ * another. Read-only: nothing in this file writes an event or an entry.
+ */
+if ( ! defined( 'ABSPATH' ) ) exit;
+
+/* Funnel steps, in the order the form asks them. */
+function as_an_steps(): array {
+    return [
+        'shipping' => 'Shipping details (route & date)',
+        'vehicle'  => 'Vehicle details (type & status)',
+        'contact'  => 'Contact form reached',
+    ];
+}
+
+/**
+ * Every figure for one date window (inclusive), optionally for one landing page.
+ *
+ * submitted: the entries table is the source of truth site-wide. Entries carry
+ * no page, so a page-filtered view counts the sessions that completed on it.
+ */
+function as_an_metrics( string $from, string $to, string $page_f = '' ): array {
+    global $wpdb;
+    $ev_table = $wpdb->prefix . 'as_events';
+    $en_table = $wpdb->prefix . 'as_entries';
+    $has_ev   = $wpdb->get_var( "SHOW TABLES LIKE '{$ev_table}'" ) === $ev_table;
+
+    $where    = $wpdb->prepare( 'DATE(created_at) BETWEEN %s AND %s', $from, $to );
+    $ev_where = $where . ( $page_f !== '' ? $wpdb->prepare( ' AND page_url=%s', $page_f ) : '' );
+
+    $out = [
+        'from'      => $from,
+        'to'        => $to,
+        'days'      => max( 1, (int) round( ( strtotime( $to ) - strtotime( $from ) ) / 86400 ) + 1 ),
+        'views'     => 0,
+        'starts'    => 0,
+        'steps'     => [],
+        'submitted' => 0,
+        'conv'      => 0.0,
+        'has_ev'    => $has_ev,
+    ];
+
+    $entries_cnt = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$en_table} WHERE {$where}" );
+
+    if ( $has_ev ) {
+        $out['views']  = (int) $wpdb->get_var( "SELECT COUNT(DISTINCT session_id) FROM {$ev_table} WHERE event_type='view'  AND {$ev_where}" );
+        $out['starts'] = (int) $wpdb->get_var( "SELECT COUNT(DISTINCT session_id) FROM {$ev_table} WHERE event_type='start' AND {$ev_where}" );
+        $completes     = (int) $wpdb->get_var( "SELECT COUNT(DISTINCT session_id) FROM {$ev_table} WHERE event_type='complete' AND {$ev_where}" );
+        $rows          = $wpdb->get_results( "SELECT step_key, COUNT(DISTINCT session_id) AS cnt FROM {$ev_table} WHERE event_type='step' AND {$ev_where} AND step_key<>'' GROUP BY step_key", ARRAY_A );
+        foreach ( $rows ?: [] as $r ) $out['steps'][ $r['step_key'] ] = (int) $r['cnt'];
+        $out['submitted'] = $page_f !== '' ? $completes : $entries_cnt;
+    } else {
+        $out['submitted'] = $entries_cnt;
+    }
+
+    $out['conv'] = $out['views'] > 0 ? round( $out['submitted'] / $out['views'] * 100, 1 ) : 0.0;
+    return $out;
+}
+
+/** Submissions per day across a window, filled so empty days are still columns. */
+function as_an_daily( string $from, string $to, string $page_f = '' ): array {
+    global $wpdb;
+    $ev_table = $wpdb->prefix . 'as_events';
+    $en_table = $wpdb->prefix . 'as_entries';
+    $has_ev   = $wpdb->get_var( "SHOW TABLES LIKE '{$ev_table}'" ) === $ev_table;
+    $where    = $wpdb->prepare( 'DATE(created_at) BETWEEN %s AND %s', $from, $to );
+
+    if ( $page_f !== '' && $has_ev ) {
+        $ev_where = $where . $wpdb->prepare( ' AND page_url=%s', $page_f );
+        $rows = $wpdb->get_results( "SELECT DATE(created_at) AS day, COUNT(DISTINCT session_id) AS cnt FROM {$ev_table} WHERE event_type='complete' AND {$ev_where} GROUP BY DATE(created_at)", ARRAY_A );
+    } else {
+        $rows = $wpdb->get_results( "SELECT DATE(created_at) AS day, COUNT(*) AS cnt FROM {$en_table} WHERE {$where} GROUP BY DATE(created_at)", ARRAY_A );
+    }
+    $map = [];
+    foreach ( $rows ?: [] as $r ) $map[ $r['day'] ] = (int) $r['cnt'];
+
+    $days = max( 1, (int) round( ( strtotime( $to ) - strtotime( $from ) ) / 86400 ) + 1 );
+    $out  = [];
+    for ( $i = 0; $i < $days; $i++ ) {
+        $d = date( 'Y-m-d', strtotime( "+{$i} days", strtotime( $from ) ) );
+        $out[] = [ 'date' => $d, 'day' => date( 'M j', strtotime( $d ) ), 'cnt' => $map[ $d ] ?? 0 ];
+    }
+    return $out;
+}
+
+/** The funnel as rows, with step-to-step conversion and the worst drop flagged. */
+function as_an_funnel_rows( array $m ): array {
+    $rows = [
+        [ 'key' => 'views',  'lbl' => 'Reached the vehicle shipping quote page', 'cnt' => $m['views'] ],
+        [ 'key' => 'starts', 'lbl' => 'Started the form (first interaction)',    'cnt' => $m['starts'] ],
+    ];
+    foreach ( as_an_steps() as $key => $lbl ) {
+        $rows[] = [ 'key' => $key, 'lbl' => $lbl, 'cnt' => $m['steps'][ $key ] ?? 0 ];
+    }
+    $rows[] = [ 'key' => 'submitted', 'lbl' => 'Submitted form (became a lead)', 'cnt' => $m['submitted'] ];
+
+    $top = (int) ( $rows[0]['cnt'] ?? 0 );
+    $worst = -1; $worst_lost = 0;
+    foreach ( $rows as $i => $row ) {
+        $cnt  = (int) $row['cnt'];
+        $prev = $i === 0 ? $cnt : (int) $rows[ $i - 1 ]['cnt'];
+        $rows[ $i ]['of_prev'] = $prev > 0 ? round( $cnt / $prev * 100 ) : 0;
+        $rows[ $i ]['of_top']  = $top  > 0 ? round( $cnt / $top  * 100 ) : 0;
+        $rows[ $i ]['lost']    = $i === 0 ? 0 : max( 0, $prev - $cnt );
+        if ( $i > 0 && $rows[ $i ]['lost'] > $worst_lost ) { $worst_lost = $rows[ $i ]['lost']; $worst = $i; }
+    }
+    return [ $rows, $worst ];
+}

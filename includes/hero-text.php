@@ -53,6 +53,15 @@ function as_hero_save( array $posted ): int {
         if ( $after === $before ) continue;
 
         $changed++;
+
+        /* The banner is the part of the page visitors actually read, so an
+           edit to it belongs in the shared change history too — that is what
+           the before/after comparison on the Analytics screen measures. */
+        if ( function_exists( 'as_ch_auto_log' ) ) {
+            as_ch_auto_log( 'Banner ' . strtolower( $label ), $before, $after, 'vehicle_quote',
+                'Banner text above the quote form, saved in WordPress admin.' );
+        }
+
         array_unshift( $log, [
             'time'  => current_time( 'mysql' ),
             'user'  => $user && $user->exists() ? $user->display_name : 'unknown',
