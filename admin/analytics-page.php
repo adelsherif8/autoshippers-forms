@@ -310,6 +310,7 @@ function as_render_analytics_tab() {
         .as-ch-funnel td.tone-bad{color:var(--bad);font-weight:600;}
         .as-ch-funnel td.tone-flat{color:var(--ink-3);}
         .as-ch-caveat{font-size:11px;color:var(--ink-3);margin:14px 0 0;line-height:1.6;}
+        .as-ch-plain{font-size:12.5px;color:var(--ink-2);margin:-6px 0 14px;line-height:1.6;max-width:760px;}
 
         /* Phone */
         @media (max-width:782px){

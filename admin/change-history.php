@@ -16,6 +16,10 @@ const AS_CH_MIN_VISITS  = 30;
 const AS_CH_MIN_SUBS    = 5;
 /* A conversion-rate move smaller than this is noise, not a result. */
 const AS_CH_NOISE       = 0.10;
+/* Visits moving this much, while submissions barely move, means the traffic
+   changed — not the form. The conversion rate then moves on its own. */
+const AS_CH_TRAFFIC_SHIFT = 0.40;
+const AS_CH_SUBS_STEADY   = 0.15;
 
 function as_ch_available(): bool {
     return function_exists( 'cb_get_changes' ) && function_exists( 'cb_log_change' ) && function_exists( 'cb_delete_change' );
@@ -82,25 +86,88 @@ function as_ch_delta( float $a, float $b ): ?float {
  * also spelled out in words so colour is never the only signal.
  */
 function as_ch_verdict( array $before, array $after, array $w ): array {
+    $dv = as_ch_delta( (float) $before['views'],     (float) $after['views'] );
+    $ds = as_ch_delta( (float) $before['submitted'], (float) $after['submitted'] );
+    $d  = as_ch_delta( (float) $before['conv'],      (float) $after['conv'] );
+
+    /* Said the same way every time: what actually happened, in counts. */
+    $plain = sprintf(
+        '%s visitors and %s submissions after the change (%s vs %s visitors, %s vs %s submissions).',
+        number_format( $after['views'] ), number_format( $after['submitted'] ),
+        number_format( $before['views'] ), number_format( $after['views'] ),
+        number_format( $before['submitted'] ), number_format( $after['submitted'] )
+    );
+
     if ( $w['actual'] < 3 ) {
-        return [ 'early', 'Too early', 'muted', 'Less than 3 days since the change.' ];
+        return [ 'early', 'Too early', 'muted', 'Less than 3 days since the change.', $plain ];
     }
+
+    /* Submissions without a single recorded visit means visit tracking was
+       down for that stretch, not that the form converted perfectly. Any
+       percentage built on it would be nonsense. */
+    if ( ( $before['views'] === 0 && $before['submitted'] > 0 ) || ( $after['views'] === 0 && $after['submitted'] > 0 ) ) {
+        $which = $after['views'] === 0 ? 'after' : 'before';
+        return [ 'nodata', 'Cannot compare', 'muted',
+            'Visits were not recorded in the ' . $which . ' window, so there is no conversion rate to compare.',
+            $plain . ' Submissions are counted from the entries table, which is why they survived.' ];
+    }
+
     $thin = $before['views'] < AS_CH_MIN_VISITS || $after['views'] < AS_CH_MIN_VISITS
          || $before['submitted'] < AS_CH_MIN_SUBS || $after['submitted'] < AS_CH_MIN_SUBS;
     if ( $thin ) {
         return [ 'thin', 'Not enough data', 'muted',
-            sprintf( 'Needs at least %d visits and %d submissions in both windows.', AS_CH_MIN_VISITS, AS_CH_MIN_SUBS ) ];
+            sprintf( 'Needs at least %d visits and %d submissions in both windows.', AS_CH_MIN_VISITS, AS_CH_MIN_SUBS ),
+            $plain ];
     }
-    $d = as_ch_delta( (float) $before['conv'], (float) $after['conv'] );
     if ( $d === null ) {
-        return [ 'thin', 'Not enough data', 'muted', 'No conversions before the change to compare against.' ];
+        return [ 'thin', 'Not enough data', 'muted', 'No conversions before the change to compare against.', $plain ];
     }
+
+    /* The trap this screen fell into: visits halved while submissions held,
+       so the conversion rate "doubled" and it read as a win. It is a traffic
+       story, and the form cannot be judged from it. */
+    if ( $dv !== null && abs( $dv ) >= AS_CH_TRAFFIC_SHIFT * 100
+         && ( $ds === null || abs( $ds ) < AS_CH_SUBS_STEADY * 100 ) ) {
+        return [ 'traffic', 'Traffic changed, not the form', 'muted',
+            sprintf( 'Visits %+.1f%% while submissions only moved %+.1f%%.', $dv, $ds ?? 0 ),
+            sprintf(
+                'The conversion rate reads %+.1f%% because far %s visits were counted, not because more people submitted. %s',
+                $d, $dv < 0 ? 'fewer' : 'more', $plain
+            ) ];
+    }
+
     if ( abs( $d ) < AS_CH_NOISE * 100 ) {
-        return [ 'flat', 'No clear change', 'flat', sprintf( 'Conversion rate moved %+.1f%%, inside the ±10%% noise band.', $d ) ];
+        return [ 'flat', 'No clear change', 'flat',
+            sprintf( 'Conversion rate moved %+.1f%%, inside the ±10%% noise band.', $d ), $plain ];
     }
     return $d > 0
-        ? [ 'up',   'Improved', 'good', sprintf( 'Conversion rate %+.1f%%.', $d ) ]
-        : [ 'down', 'Declined', 'bad',  sprintf( 'Conversion rate %+.1f%%.', $d ) ];
+        ? [ 'up',   'Improved', 'good', sprintf( 'Conversion rate %+.1f%%, on %+.1f%% submissions.', $d, $ds ?? 0 ), $plain ]
+        : [ 'down', 'Declined', 'bad',  sprintf( 'Conversion rate %+.1f%%, on %+.1f%% submissions.', $d, $ds ?? 0 ), $plain ];
+}
+
+/**
+ * Does either window sit over a stretch where submissions exist but no visits?
+ * That is what a broken tracker looks like from here, and every percentage
+ * built across it is meaningless. Returns a sentence, or '' when all is well.
+ */
+function as_ch_tracking_gap( array $w, string $page_f = '' ): string {
+    foreach ( [ 'before', 'after' ] as $side ) {
+        $m = as_an_metrics( $w[ $side ][0], $w[ $side ][1], $page_f );
+        if ( $m['views'] === 0 && $m['submitted'] > 0 ) {
+            return sprintf(
+                'The %s window (%s → %s) recorded %s submissions and no visits at all, so the funnel and the conversion rate cannot be read for it.',
+                $side, $w[ $side ][0], $w[ $side ][1], number_format( $m['submitted'] )
+            );
+        }
+        /* A partial outage: far more submissions than the visits would allow. */
+        if ( $m['views'] > 0 && $m['submitted'] > $m['views'] ) {
+            return sprintf(
+                'The %s window (%s → %s) shows %s submissions against only %s recorded visits, so some visits were not tracked.',
+                $side, $w[ $side ][0], $w[ $side ][1], number_format( $m['submitted'] ), number_format( $m['views'] )
+            );
+        }
+    }
+    return '';
 }
 
 /** Everything the compare view needs for one change. */
@@ -291,6 +358,18 @@ function as_ch_render_compare( array $cmp, string $base_url ): void {
             <strong><?= esc_html( $v[1] ) ?></strong>
             <span><?= esc_html( $v[3] ) ?></span>
         </div>
+        <?php if ( ! empty( $v[4] ) ): ?>
+            <p class="as-ch-plain"><?= esc_html( $v[4] ) ?></p>
+        <?php endif; ?>
+
+        <?php
+        /* Visit tracking was broken between 22 Nov and 4 Dec 2026. Any window
+           touching it has submissions but no visits, so say it plainly rather
+           than letting someone read a percentage built on a hole. */
+        $gap = as_ch_tracking_gap( $w );
+        if ( $gap !== '' ): ?>
+            <div class="as-ch-warn"><strong>Visit tracking was down for part of this window.</strong> <?= esc_html( $gap ) ?></div>
+        <?php endif; ?>
 
         <?php if ( $cmp['overlap'] ) : ?>
             <div class="as-ch-warn">
