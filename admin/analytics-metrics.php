@@ -23,13 +23,19 @@ function as_an_steps(): array {
  * submitted: the entries table is the source of truth site-wide. Entries carry
  * no page, so a page-filtered view counts the sessions that completed on it.
  */
-function as_an_metrics( string $from, string $to, string $page_f = '' ): array {
+function as_an_metrics( string $from, string $to, string $page_f = '', array $exclude_days = [] ): array {
     global $wpdb;
     $ev_table = $wpdb->prefix . 'as_events';
     $en_table = $wpdb->prefix . 'as_entries';
     $has_ev   = $wpdb->get_var( "SHOW TABLES LIKE '{$ev_table}'" ) === $ev_table;
 
     $where    = $wpdb->prepare( 'DATE(created_at) BETWEEN %s AND %s', $from, $to );
+    /* Days the tracker missed are left out of both sides, so every ratio
+       built from these numbers compares like with like. */
+    $exclude_days = array_values( array_filter( $exclude_days, fn( $d ) => preg_match( '/^\d{4}-\d{2}-\d{2}$/', (string) $d ) ) );
+    if ( $exclude_days ) {
+        $where .= ' AND DATE(created_at) NOT IN (' . implode( ',', array_map( fn( $d ) => $wpdb->prepare( '%s', $d ), $exclude_days ) ) . ')';
+    }
     $ev_where = $where . ( $page_f !== '' ? $wpdb->prepare( ' AND page_url=%s', $page_f ) : '' );
 
     $out = [
@@ -177,4 +183,122 @@ function as_an_sum_days( array $series, string $from, string $to ): array {
     }
     $m['conv'] = $m['views'] > 0 ? round( $m['submitted'] / $m['views'] * 100, 1 ) : 0.0;
     return $m;
+}
+
+/**
+ * Days in a window that have leads but no recorded starts.
+ *
+ * That cannot happen while the tracker works — every lead started the form —
+ * so it is the signature of the tracker being down (it was, 22 Nov – 4 Dec
+ * 2026). Rates and the funnel leave these days out; raw totals keep them.
+ */
+function as_an_gap_days( string $from, string $to, string $page_f = '' ): array {
+    $series = as_an_day_series( $from, $to, $page_f );
+    $out = [];
+    foreach ( $series as $day => $row ) {
+        if ( $row['submitted'] > 0 && $row['starts'] === 0 ) $out[] = $day;
+    }
+    sort( $out );
+    if ( count( $out ) < 2 ) return $out;
+
+    /* A dead day that happened to get no leads looks like a quiet day. Inside
+       an outage, a day with nothing recorded at all is part of it: counting
+       it changes no rate (it is all zeros), but leaving it out splits one
+       outage into two in the label. Days with real tracked visits are never
+       pulled in. */
+    $first = strtotime( $out[0] ); $last = strtotime( end( $out ) );
+    for ( $t = $first; $t <= $last; $t += 86400 ) {
+        $d   = date( 'Y-m-d', $t );
+        $row = $series[ $d ] ?? null;
+        if ( in_array( $d, $out, true ) ) continue;
+        if ( ! $row || ( $row['views'] === 0 && $row['starts'] === 0 && $row['submitted'] === 0 ) ) $out[] = $d;
+    }
+    sort( $out );
+    return $out;
+}
+
+/** "22 Nov – 4 Dec" style label for a sorted list of days, runs collapsed. */
+function as_an_gap_label( array $days ): string {
+    if ( ! $days ) return '';
+    $runs = []; $start = $prev = $days[0];
+    foreach ( array_slice( $days, 1 ) as $d ) {
+        if ( $d === date( 'Y-m-d', strtotime( $prev . ' +1 day' ) ) ) { $prev = $d; continue; }
+        $runs[] = [ $start, $prev ]; $start = $prev = $d;
+    }
+    $runs[] = [ $start, $prev ];
+    return implode( ', ', array_map( fn( $r ) => $r[0] === $r[1]
+        ? date( 'j M', strtotime( $r[0] ) )
+        : date( 'j M', strtotime( $r[0] ) ) . ' – ' . date( 'j M', strtotime( $r[1] ) ), $runs ) );
+}
+
+/**
+ * Conversion over time, grouped so the chart stays readable: by day up to a
+ * month, by week up to about four months, by month beyond that.
+ *
+ * Two rates per bucket, both labelled on screen:
+ *   started → lead  submitted ÷ people who started the form (the one the
+ *                   client reads as "conversion")
+ *   visit → lead    submitted ÷ visitors
+ *
+ * A bucket with submissions but no recorded starts or visits is a hole in the
+ * tracking (22 Nov – 4 Dec 2026 was one), not a 100%+ conversion rate. Those
+ * are flagged 'gap' and left out of the line rather than plotted.
+ */
+function as_an_buckets( string $from, string $to, string $page_f = '' ): array {
+    $series = as_an_day_series( $from, $to, $page_f );
+    $days   = max( 1, (int) round( ( strtotime( $to ) - strtotime( $from ) ) / 86400 ) + 1 );
+    $unit   = $days <= 31 ? 'day' : ( $days <= 124 ? 'week' : 'month' );
+
+    $buckets = [];
+    for ( $i = 0; $i < $days; $i++ ) {
+        $d = date( 'Y-m-d', strtotime( "+{$i} days", strtotime( $from ) ) );
+        if ( $unit === 'day' )       { $key = $d;                                   $label = date( 'M j', strtotime( $d ) ); }
+        elseif ( $unit === 'week' )  { $mon = date( 'Y-m-d', strtotime( 'monday this week', strtotime( $d ) ) );
+                                       $key = $mon;                                 $label = 'Wk ' . date( 'M j', strtotime( $mon ) ); }
+        else                         { $key = substr( $d, 0, 7 );                   $label = date( 'M Y', strtotime( $d ) ); }
+
+        if ( ! isset( $buckets[ $key ] ) ) {
+            $buckets[ $key ] = [ 'label' => $label, 'from' => $d, 'to' => $d, 'views' => 0, 'starts' => 0, 'submitted' => 0 ];
+        }
+        $buckets[ $key ]['to'] = $d;
+        $row = $series[ $d ] ?? null;
+        if ( $row ) {
+            $buckets[ $key ]['views']     += $row['views'];
+            $buckets[ $key ]['starts']    += $row['starts'];
+            $buckets[ $key ]['submitted'] += $row['submitted'];
+        }
+    }
+
+    /* Rates come from the clean days only: a day with leads and no starts
+       would otherwise push a week toward 100%. */
+    foreach ( $buckets as &$b ) {
+        $cv = $cs = $csub = 0; $missed = 0; $days_in = 0;
+        for ( $t = strtotime( $b['from'] ); $t <= strtotime( $b['to'] ); $t += 86400 ) {
+            $d = date( 'Y-m-d', $t ); $days_in++;
+            $row = $series[ $d ] ?? null;
+            if ( ! $row ) continue;
+            if ( $row['submitted'] > 0 && $row['starts'] === 0 ) { $missed++; continue; }
+            $cv += $row['views']; $cs += $row['starts']; $csub += $row['submitted'];
+        }
+        $b['missed']     = $missed;
+        $b['days']       = $days_in;
+        $b['gap']        = $missed > 0 && $cs === 0;          /* nothing clean to plot */
+        $b['partial']    = $missed > 0 && $cs > 0;            /* plotted, from the clean days */
+        $b['rate_start'] = ( ! $b['gap'] && $cs > 0 ) ? round( min( $csub, $cs ) / $cs * 100, 1 ) : null;
+        $b['rate_visit'] = ( ! $b['gap'] && $cv > 0 ) ? round( min( $csub, $cv ) / $cv * 100, 1 ) : null;
+        $b['clean']      = [ 'views' => $cv, 'starts' => $cs, 'submitted' => $csub ];
+    }
+    unset( $b );
+    return [ 'unit' => $unit, 'buckets' => array_values( $buckets ) ];
+}
+
+/** Whole-range rates, guarded the same way. null = cannot be worked out honestly. */
+function as_an_rates( array $m ): array {
+    $gap_s = $m['submitted'] > 0 && ( $m['starts'] === 0 || $m['submitted'] > $m['starts'] );
+    $gap_v = $m['submitted'] > 0 && ( $m['views']  === 0 || $m['submitted'] > $m['views'] );
+    return [
+        'start' => $gap_s ? null : ( $m['starts'] > 0 ? round( $m['submitted'] / $m['starts'] * 100, 1 ) : 0.0 ),
+        'visit' => $gap_v ? null : ( $m['views']  > 0 ? round( $m['submitted'] / $m['views']  * 100, 1 ) : 0.0 ),
+        'gap'   => $gap_s || $gap_v,
+    ];
 }

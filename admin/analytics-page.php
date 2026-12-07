@@ -174,6 +174,34 @@ function as_render_analytics_tab() {
         .as-card-aside div:first-child b{color:var(--accent);}
         .as-card-aside span{font-size:10px;color:var(--ink-3);text-transform:uppercase;letter-spacing:.07em;font-weight:600;}
 
+        .as-sum-hero .v.na{color:#94a3b8;}
+        .as-sum-hero .s2{font-size:12px;color:#cbd5e1;margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,.12);}
+        .as-sum-hero .s2 b{color:#fff;}
+        .as-gapnote{background:#fffbeb;border:1px solid #fde68a;color:#78350f;border-radius:var(--r);padding:11px 15px;
+                    font-size:12.5px;line-height:1.6;margin:-4px 0 16px;}
+
+        /* Conversion over time */
+        .as-trend-key{display:flex;gap:16px;font-size:11.5px;color:var(--ink-2);align-items:center;flex-wrap:wrap;}
+        .as-trend-key .sw{display:inline-block;width:16px;height:3px;border-radius:2px;vertical-align:middle;margin-right:5px;}
+        .as-trend-key .sw.start{background:var(--accent);}
+        .as-trend-key .sw.visit{background:#94a3b8;}
+        .as-trend{position:relative;height:180px;margin-left:40px;}
+        .as-trend svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;}
+        .as-trend .grid{stroke:var(--line);stroke-dasharray:4 4;stroke-width:1;vector-effect:non-scaling-stroke;}
+        .as-trend .grid.base{stroke-dasharray:none;}
+        .as-trend polyline{fill:none;stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke;}
+        .as-trend polyline.start{stroke:var(--accent);}
+        .as-trend polyline.visit{stroke:#94a3b8;stroke-width:1.5;stroke-dasharray:5 4;}
+        .as-trend rect.gap{fill:#fde68a;opacity:.35;}
+        .as-trend-y span{position:absolute;left:-40px;width:34px;text-align:right;font-size:10px;color:var(--ink-3);transform:translateY(-50%);font-variant-numeric:tabular-nums;}
+        .as-trend-pts{position:absolute;inset:0;}
+        .as-trend-pts .pt{position:absolute;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;background:#fff;border:2px solid var(--accent);cursor:default;}
+        .as-trend-pts .pt:hover{transform:scale(1.4);}
+        .as-trend-pts .pt.is-gap{border-color:#d97706;background:#fde68a;border-style:dashed;}
+        .as-trend-pts .pt.is-partial{background:#fde68a;}
+        .as-trend-x{display:flex;justify-content:space-between;font-size:10.5px;color:var(--ink-3);margin:8px 0 0 40px;}
+        .as-legend .sw.gapsw{background:#fde68a;}
+
         /* Funnel steps */
         .as-step{display:grid;grid-template-columns:26px 1fr;gap:12px;padding:10px 10px 10px 6px;border-radius:9px;}
         .as-step + .as-step{margin-top:2px;}
@@ -434,27 +462,143 @@ function as_render_analytics_tab() {
         <?php if ( $cmp ) { as_ch_render_compare( $cmp, $base_url ); } else { ?>
 
         <!-- Summary -->
+        <?php
+        /* Totals count everything. Rates and the funnel leave out the days the
+           tracker missed, so a ratio never divides complete leads by
+           incomplete visits. */
+        $gap_days = as_an_gap_days( $an_from, $an_to, $page_f );
+        $clean    = $gap_days ? as_an_metrics( $an_from, $an_to, $page_f, $gap_days ) : $metrics;
+        $rates    = as_an_rates( $clean );
+        /* Every day in range was a missed day: there is nothing to rate. 0%
+           would read as "nobody converted", which is not what happened. */
+        $no_clean = $gap_days && $clean['views'] === 0 && $clean['starts'] === 0;
+        if ( $no_clean ) $rates = [ 'start' => null, 'visit' => null, 'gap' => true ];
+        ?>
         <section class="as-sum" aria-label="Summary">
             <div class="as-sum-hero">
-                <div class="k">Conversion</div>
-                <div class="v"><?= number_format( (float) $metrics['conv'], 1 ) ?><span class="u">%</span></div>
-                <div class="s"><?= number_format( $submitted ) ?> of <?= number_format( $views ) ?> visitors sent the form</div>
+                <div class="k">Conversion · started → lead</div>
+                <?php if ( $rates['start'] !== null ): ?>
+                    <div class="v"><?= number_format( (float) $rates['start'], 1 ) ?><span class="u">%</span></div>
+                    <div class="s"><?= number_format( $clean['submitted'] ) ?> of <?= number_format( $clean['starts'] ) ?> people who started the form sent it<?= $gap_days ? '*' : '' ?></div>
+                <?php else: ?>
+                    <div class="v na">—</div>
+                    <div class="s"><?php if ( $no_clean ): ?>
+                        No day in this range has visit data — the tracker was down for all of it. <?= number_format( $submitted ) ?> leads still came in.
+                    <?php else: ?>
+                        Can't be worked out for this range: <?= number_format( $submitted ) ?> leads but only <?= number_format( $starts ) ?> starts recorded, so some visits weren't tracked.
+                    <?php endif; ?></div>
+                <?php endif; ?>
+                <div class="s2">
+                    Visit → lead:
+                    <?= $rates['visit'] !== null ? '<b>' . number_format( (float) $rates['visit'], 1 ) . '%</b> of ' . number_format( $clean['views'] ) . ' visitors' : '<b>—</b> visits incomplete' ?>
+                </div>
             </div>
             <div class="as-sum-side">
                 <div class="as-sum-cell"><div class="v"><?= number_format( $views ) ?></div><div class="k">Visitors</div></div>
                 <div class="as-sum-cell"><div class="v"><?= number_format( $starts ) ?></div><div class="k">Started</div></div>
-                <div class="as-sum-cell hi"><div class="v"><?= number_format( $submitted ) ?></div><div class="k">Submitted</div></div>
+                <div class="as-sum-cell hi"><div class="v"><?= number_format( $submitted ) ?></div><div class="k">Leads</div></div>
             </div>
+        </section>
+
+        <?php if ( $gap_days ): ?>
+        <div class="as-gapnote" role="note">
+            <strong>* <?= count( $gap_days ) ?> day<?= count( $gap_days ) === 1 ? '' : 's' ?> in this range have leads but no recorded visits (<?= esc_html( as_an_gap_label( $gap_days ) ) ?>).</strong>
+            The visit tracker was down then, so those days are left out of the conversion rates, the trend and the funnel —
+            otherwise complete leads would be divided by incomplete visits and the percentages would come out too high.
+            The Visitors, Started and Leads totals above still include them.
+        </div>
+        <?php endif; ?>
+
+        <!-- Conversion over time -->
+        <?php
+        $trend = as_an_buckets( $an_from, $an_to, $page_f );
+        $tb    = $trend['buckets'];
+        $vals  = array_filter( array_merge( array_column( $tb, 'rate_start' ), array_column( $tb, 'rate_visit' ) ), fn( $v ) => $v !== null );
+        $tmax  = $vals ? max( 10, (int) ( ceil( max( $vals ) / 10 ) * 10 ) ) : 100;
+        $n     = count( $tb );
+        $W = 1000; $H = 180; $padL = 0; $padR = 0;
+        $x = fn( $i ) => $n <= 1 ? $W / 2 : round( $i / ( $n - 1 ) * $W, 1 );
+        $y = fn( $v ) => round( $H - ( $v / $tmax ) * $H, 1 );
+        $line = function ( string $key ) use ( $tb, $x, $y ) {
+            $pts = []; $runs = [];
+            foreach ( $tb as $i => $b ) {
+                if ( $b[ $key ] === null ) { if ( $pts ) { $runs[] = $pts; $pts = []; } continue; }
+                $pts[] = $x( $i ) . ',' . $y( $b[ $key ] );
+            }
+            if ( $pts ) $runs[] = $pts;
+            return $runs;   /* broken into runs so a gap is a gap, not a slope */
+        };
+        $unit_word = [ 'day' => 'day', 'week' => 'week', 'month' => 'month' ][ $trend['unit'] ];
+        ?>
+        <section class="as-card">
+            <header class="as-card-head with-aside">
+                <div>
+                    <h3>Conversion over time</h3>
+                    <p>Each point is one <?= esc_html( $unit_word ) ?>. <?= esc_html( $range['label'] ) ?>. Hover a point for the counts behind it.</p>
+                </div>
+                <div class="as-trend-key">
+                    <span><i class="sw start"></i> Started → lead</span>
+                    <span><i class="sw visit"></i> Visit → lead</span>
+                </div>
+            </header>
+            <?php if ( ! $vals ): ?>
+                <p class="as-hint" style="margin:6px 0 4px">No conversion data in this range yet.</p>
+            <?php else: ?>
+            <div class="as-trend">
+                <div class="as-trend-y" aria-hidden="true">
+                    <span style="top:0"><?= (int) $tmax ?>%</span>
+                    <span style="top:50%"><?= (int) ( $tmax / 2 ) ?>%</span>
+                    <span style="top:100%">0%</span>
+                </div>
+                <svg viewBox="0 0 <?= $W ?> <?= $H ?>" preserveAspectRatio="none" role="img"
+                     aria-label="Conversion rate per <?= esc_attr( $unit_word ) ?>, started to lead and visit to lead">
+                    <line x1="0" y1="0" x2="<?= $W ?>" y2="0" class="grid"/>
+                    <line x1="0" y1="<?= $H / 2 ?>" x2="<?= $W ?>" y2="<?= $H / 2 ?>" class="grid"/>
+                    <line x1="0" y1="<?= $H ?>" x2="<?= $W ?>" y2="<?= $H ?>" class="grid base"/>
+                    <?php foreach ( $tb as $i => $b ): if ( ! $b['gap'] ) continue;
+                        $w0 = $n <= 1 ? $W : $W / max( 1, $n - 1 ); ?>
+                        <rect class="gap" x="<?= max( 0, $x( $i ) - $w0 / 2 ) ?>" y="0" width="<?= $w0 ?>" height="<?= $H ?>"><title><?= esc_html( $b['label'] . ': ' . number_format( $b['submitted'] ) . ' leads, but visits were not recorded — no rate' ) ?></title></rect>
+                    <?php endforeach; ?>
+                    <?php foreach ( $line( 'rate_visit' ) as $run ): ?>
+                        <polyline class="visit" points="<?= esc_attr( implode( ' ', $run ) ) ?>"/>
+                    <?php endforeach; ?>
+                    <?php foreach ( $line( 'rate_start' ) as $run ): ?>
+                        <polyline class="start" points="<?= esc_attr( implode( ' ', $run ) ) ?>"/>
+                    <?php endforeach; ?>
+                </svg>
+                <div class="as-trend-pts">
+                <?php foreach ( $tb as $i => $b ):
+                    $tip = $b['label'] . ': '
+                         . ( $b['gap'] ? number_format( $b['submitted'] ) . ' leads, visits not recorded'
+                                       : number_format( $b['clean']['starts'] ) . ' started, ' . number_format( $b['clean']['submitted'] ) . ' leads'
+                                         . ( $b['rate_start'] !== null ? ' — ' . number_format( $b['rate_start'], 1 ) . '%' : '' )
+                                         . ( $b['partial'] ? ' (' . $b['missed'] . ' of ' . $b['days'] . ' days had no visit data and are left out)' : '' ) );
+                    $left = $n <= 1 ? 50 : $i / ( $n - 1 ) * 100;
+                    if ( $b['rate_start'] === null ) continue;   /* a week with no clean data has no point, only shading */ ?>
+                    <span class="pt <?= $b['gap'] ? 'is-gap' : '' ?> <?= $b['partial'] ? 'is-partial' : '' ?>" title=""<?= esc_attr( $tip ) ?>"
+                          style="left:<?= round( $left, 2 ) ?>%;top:<?= $b['gap'] ? 50 : round( 100 - $b['rate_start'] / $tmax * 100, 2 ) ?>%"></span>
+                <?php endforeach; ?>
+                </div>
+            </div>
+            <div class="as-trend-x">
+                <span><?= esc_html( $tb[0]['label'] ) ?></span>
+                <?php if ( $n > 2 ): ?><span><?= esc_html( $tb[ (int) floor( ( $n - 1 ) / 2 ) ]['label'] ) ?></span><?php endif; ?>
+                <span><?= esc_html( $tb[ $n - 1 ]['label'] ) ?></span>
+            </div>
+            <?php if ( array_filter( array_column( $tb, 'gap' ) ) || array_filter( array_column( $tb, 'partial' ) ) ): ?>
+                <p class="as-legend"><span class="sw gapsw"></span> shaded: no visit data, nothing plotted · filled yellow point: some days missing, rate from the rest</p>
+            <?php endif; ?>
+            <?php endif; ?>
         </section>
 
         <!-- Funnel -->
         <section class="as-card">
             <header class="as-card-head">
                 <h3>Where people drop</h3>
-                <p>Each step as a share of the one above it. <?= esc_html( $range['label'] ) ?><?= $page_f !== '' ? ' · ' . esc_html( $page_f ) : '' ?>.</p>
+                <p>Each step as a share of the one above it. <?= esc_html( $range['label'] ) ?><?= $page_f !== '' ? ' · ' . esc_html( $page_f ) : '' ?><?= $gap_days ? ', leaving out the ' . count( $gap_days ) . ' days without visit data' : '' ?>.</p>
             </header>
             <?php
-            [ $funnel_rows, $worst ] = as_an_funnel_rows( $metrics );
+            [ $funnel_rows, $worst ] = as_an_funnel_rows( $clean );
             $fmax = max( 1, max( array_column( $funnel_rows, 'cnt' ) ) );
             foreach ( $funnel_rows as $i => $row ):
                 $cnt = (int) $row['cnt'];
