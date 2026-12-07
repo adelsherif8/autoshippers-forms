@@ -88,14 +88,17 @@ function as_ch_delta( float $a, float $b ): ?float {
 function as_ch_verdict( array $before, array $after, array $w ): array {
     $dv = as_ch_delta( (float) $before['views'],     (float) $after['views'] );
     $ds = as_ch_delta( (float) $before['submitted'], (float) $after['submitted'] );
-    $d  = as_ch_delta( (float) $before['conv'],      (float) $after['conv'] );
+    /* judged on started → lead, the rate the client calls conversion */
+    $rb = (float) ( $before['conv_start'] ?? $before['conv'] );
+    $ra = (float) ( $after['conv_start']  ?? $after['conv'] );
+    $d  = as_ch_delta( $rb, $ra );
+    $pts = round( $ra - $rb, 1 );
 
     /* Said the same way every time: what actually happened, in counts. */
     $plain = sprintf(
-        '%s visitors and %s submissions after the change (%s vs %s visitors, %s vs %s submissions).',
-        number_format( $after['views'] ), number_format( $after['submitted'] ),
-        number_format( $before['views'] ), number_format( $after['views'] ),
-        number_format( $before['submitted'] ), number_format( $after['submitted'] )
+        'Before: %s started the form and %s sent it. After: %s started and %s sent it.',
+        number_format( $before['starts'] ?? 0 ), number_format( $before['submitted'] ),
+        number_format( $after['starts'] ?? 0 ),  number_format( $after['submitted'] )
     );
 
     if ( $w['actual'] < 3 ) {
@@ -110,6 +113,18 @@ function as_ch_verdict( array $before, array $after, array $w ): array {
         return [ 'nodata', 'Cannot compare', 'muted',
             'Visits were not recorded in the ' . $which . ' window, so there is no conversion rate to compare.',
             $plain . ' Submissions are counted from the entries table, which is why they survived.' ];
+    }
+
+    /* Days the tracker missed are already left out. If they were most of a
+       window, what remains is too small a slice of it to judge from. */
+    $mb = isset( $before['missed_days'] ) ? count( $before['missed_days'] ) : (int) ( $before['missed'] ?? 0 );
+    $ma = isset( $after['missed_days'] )  ? count( $after['missed_days'] )  : (int) ( $after['missed'] ?? 0 );
+    if ( $w['actual'] > 0 && ( $mb * 2 > $w['actual'] || $ma * 2 > $w['actual'] ) ) {
+        $side = $ma * 2 > $w['actual'] ? 'after' : 'before';
+        return [ 'thin', 'Not enough data', 'muted',
+            sprintf( 'Most of the %s window (%d of %d days) has no visit data, so there are too few clean days to judge.',
+                $side, $side === 'after' ? $ma : $mb, $w['actual'] ),
+            $plain ];
     }
 
     $thin = $before['views'] < AS_CH_MIN_VISITS || $after['views'] < AS_CH_MIN_VISITS
@@ -131,18 +146,18 @@ function as_ch_verdict( array $before, array $after, array $w ): array {
         return [ 'traffic', 'Traffic changed, not the form', 'muted',
             sprintf( 'Visits %+.1f%% while submissions only moved %+.1f%%.', $dv, $ds ?? 0 ),
             sprintf(
-                'The conversion rate reads %+.1f%% because far %s visits were counted, not because more people submitted. %s',
-                $d, $dv < 0 ? 'fewer' : 'more', $plain
+                'Visits moved a lot while leads barely did, so any change in the rate comes from traffic, not from the form. %s',
+                $plain
             ) ];
     }
 
+    $line = sprintf( 'Conversion %s%% → %s%% (%+.1f points).', number_format( $rb, 1 ), number_format( $ra, 1 ), $pts );
     if ( abs( $d ) < AS_CH_NOISE * 100 ) {
-        return [ 'flat', 'No clear change', 'flat',
-            sprintf( 'Conversion rate moved %+.1f%%, inside the ±10%% noise band.', $d ), $plain ];
+        return [ 'flat', 'No clear change', 'flat', $line . ' Too small to call — inside normal week-to-week movement.', $plain ];
     }
     return $d > 0
-        ? [ 'up',   'Improved', 'good', sprintf( 'Conversion rate %+.1f%%, on %+.1f%% submissions.', $d, $ds ?? 0 ), $plain ]
-        : [ 'down', 'Declined', 'bad',  sprintf( 'Conversion rate %+.1f%%, on %+.1f%% submissions.', $d, $ds ?? 0 ), $plain ];
+        ? [ 'up',   'Improved', 'good', $line, $plain ]
+        : [ 'down', 'Declined', 'bad',  $line, $plain ];
 }
 
 /**
@@ -173,8 +188,14 @@ function as_ch_tracking_gap( array $w, string $page_f = '' ): string {
 /** Everything the compare view needs for one change. */
 function as_ch_compare( array $change, int $win, string $page_f = '' ): array {
     $w      = as_ch_windows( (string) $change['date'], $win );
-    $before = as_an_metrics( $w['before'][0], $w['before'][1], $page_f );
-    $after  = as_an_metrics( $w['after'][0],  $w['after'][1],  $page_f );
+    /* Days the tracker missed are left out of each window, so a rate never
+       divides complete leads by incomplete visits. */
+    $gap_b  = as_an_gap_days( $w['before'][0], $w['before'][1], $page_f );
+    $gap_a  = as_an_gap_days( $w['after'][0],  $w['after'][1],  $page_f );
+    $before = as_an_metrics( $w['before'][0], $w['before'][1], $page_f, $gap_b );
+    $after  = as_an_metrics( $w['after'][0],  $w['after'][1],  $page_f, $gap_a );
+    $before['missed_days'] = $gap_b;
+    $after['missed_days']  = $gap_a;
 
     /* Another change inside either window muddies the result — say so. */
     $overlap = [];
@@ -303,22 +324,25 @@ function as_ch_badge( array $v ): string {
 }
 
 /** One number, before vs after, with the direction spelled out. */
-function as_ch_stat( string $label, $before, $after, bool $is_pct = false ): string {
-    $d   = as_ch_delta( (float) $before, (float) $after );
-    $fmt = fn( $n ) => $is_pct ? number_format( (float) $n, 1 ) . '%' : (int) $n;
+function as_ch_stat( string $label, $before, $after, bool $is_pct = false, bool $hero = false ): string {
+    /* A rate moves in points (23% → 26% is +3 points), a count in percent.
+       Mixing them is how "+115%" ended up on a rate that rose 27 points. */
+    $d   = $is_pct ? round( (float) $after - (float) $before, 1 ) : as_ch_delta( (float) $before, (float) $after );
+    $fmt = fn( $n ) => $is_pct ? number_format( (float) $n, 1 ) . '%' : number_format( (int) $n );
     if ( $d === null )      { $arrow = '–'; $tone = 'flat'; $word = 'no baseline'; }
     elseif ( $d > 0 )       { $arrow = '▲'; $tone = 'good'; $word = 'up';   }
     elseif ( $d < 0 )       { $arrow = '▼'; $tone = 'bad';  $word = 'down'; }
     else                    { $arrow = '–'; $tone = 'flat'; $word = 'unchanged'; }
 
-    return '<div class="as-ch-stat">'
+    $unit = $is_pct ? sprintf( '%+.1f points', (float) $d ) : sprintf( '%+.1f%% %s', (float) $d, $word );
+    return '<div class="as-ch-stat' . ( $hero ? ' hero' : '' ) . '">'
         . '<div class="lbl">' . esc_html( $label ) . '</div>'
         . '<div class="nums"><span class="b">' . esc_html( $fmt( $before ) ) . '</span>'
         . '<span class="arrow" aria-hidden="true">→</span>'
         . '<span class="a">' . esc_html( $fmt( $after ) ) . '</span></div>'
         . '<div class="delta tone-' . esc_attr( $tone ) . '">'
         . '<span aria-hidden="true">' . $arrow . '</span> '
-        . esc_html( $d === null ? 'no baseline' : sprintf( '%+.1f%% %s', $d, $word ) )
+        . esc_html( $d === null ? 'no baseline' : $unit )
         . '</div></div>';
 }
 
@@ -363,12 +387,16 @@ function as_ch_render_compare( array $cmp, string $base_url ): void {
         <?php endif; ?>
 
         <?php
-        /* Visit tracking was broken between 22 Nov and 4 Dec 2026. Any window
-           touching it has submissions but no visits, so say it plainly rather
-           than letting someone read a percentage built on a hole. */
-        $gap = as_ch_tracking_gap( $w );
-        if ( $gap !== '' ): ?>
-            <div class="as-ch-warn"><strong>Visit tracking was down for part of this window.</strong> <?= esc_html( $gap ) ?></div>
+        /* Days the tracker missed were left out of the windows — say which. */
+        $mb = $b['missed_days'] ?? []; $ma = $a['missed_days'] ?? [];
+        if ( $mb || $ma ):
+            $bits = [];
+            if ( $mb ) $bits[] = count( $mb ) . ' from the before window (' . as_an_gap_label( $mb ) . ')';
+            if ( $ma ) $bits[] = count( $ma ) . ' from the after window (' . as_an_gap_label( $ma ) . ')';
+        ?>
+            <div class="as-ch-warn"><strong>Some days are left out.</strong>
+                Visits weren't recorded on <?= esc_html( implode( ' and ', $bits ) ) ?>, so those days aren't counted —
+                otherwise their leads would be divided by visits that don't exist and the rates would come out too high.</div>
         <?php endif; ?>
 
         <?php if ( $cmp['overlap'] ) : ?>
@@ -379,30 +407,41 @@ function as_ch_render_compare( array $cmp, string $base_url ): void {
         <?php endif; ?>
 
         <div class="as-ch-stats">
-            <?= as_ch_stat( 'Unique visitors', $b['views'], $a['views'] ) ?>
+            <?= as_ch_stat( 'Conversion · started → lead', $b['conv_start'], $a['conv_start'], true, true ) ?>
+            <?= as_ch_stat( 'Visit → lead', $b['conv'], $a['conv'], true ) ?>
             <?= as_ch_stat( 'Started the form', $b['starts'], $a['starts'] ) ?>
-            <?= as_ch_stat( 'Submitted', $b['submitted'], $a['submitted'] ) ?>
-            <?= as_ch_stat( 'Conversion rate', $b['conv'], $a['conv'], true ) ?>
+            <?= as_ch_stat( 'Leads', $b['submitted'], $a['submitted'] ) ?>
         </div>
 
         <table class="as-ch-funnel">
-            <caption class="screen-reader-text">Funnel steps before and after the change</caption>
+            <caption class="screen-reader-text">Each step's conversion before and after the change</caption>
             <thead>
-                <tr><th scope="col">Step</th><th scope="col">Before</th><th scope="col">After</th><th scope="col">Change</th></tr>
+                <tr>
+                    <th scope="col">Step</th>
+                    <th scope="col">Before<span class="sub">people · % carried on</span></th>
+                    <th scope="col">After<span class="sub">people · % carried on</span></th>
+                    <th scope="col">Change<span class="sub">in % carried on</span></th>
+                </tr>
             </thead>
             <tbody>
             <?php foreach ( $rows_b as $i => $row ):
-                $bc = (int) $row['cnt']; $ac = (int) ( $rows_a[ $i ]['cnt'] ?? 0 );
-                $d  = as_ch_delta( (float) $bc, (float) $ac );
-                $tone = $d === null || $d == 0 ? 'flat' : ( $d > 0 ? 'good' : 'bad' );
+                $rb = $row; $ra = $rows_a[ $i ] ?? [ 'cnt' => 0, 'of_prev' => 0 ];
+                if ( $i === 0 ) {
+                    /* the first row has no step above it: show how traffic moved */
+                    $dv   = as_ch_delta( (float) $rb['cnt'], (float) $ra['cnt'] );
+                    $cell = $dv === null ? '—' : sprintf( '%+.1f%% visitors', $dv );
+                    $tone = 'flat';
+                } else {
+                    $pt   = (int) $ra['of_prev'] - (int) $rb['of_prev'];
+                    $cell = sprintf( '%+d points', $pt );
+                    $tone = abs( $pt ) < 3 ? 'flat' : ( $pt > 0 ? 'good' : 'bad' );
+                }
             ?>
                 <tr>
                     <th scope="row"><?= esc_html( $row['lbl'] ) ?></th>
-                    <td><?= $bc ?></td>
-                    <td><?= $ac ?></td>
-                    <td class="tone-<?= esc_attr( $tone ) ?>">
-                        <?= $d === null ? '—' : esc_html( sprintf( '%+.1f%%', $d ) ) ?>
-                    </td>
+                    <td><?= number_format( (int) $rb['cnt'] ) ?><?= $i ? ' · <b>' . (int) $rb['of_prev'] . '%</b>' : '' ?></td>
+                    <td><?= number_format( (int) $ra['cnt'] ) ?><?= $i ? ' · <b>' . (int) $ra['of_prev'] . '%</b>' : '' ?></td>
+                    <td class="tone-<?= esc_attr( $tone ) ?>"><?= esc_html( $cell ) ?></td>
                 </tr>
             <?php endforeach; ?>
             </tbody>
@@ -424,6 +463,23 @@ function as_ch_render_section( array $range, string $page_f, string $base_url, s
             <div>
                 <div style="font-size:15px;font-weight:700;color:#1d2327;">Change History</div>
                 <div style="font-size:11.5px;color:#9ca3af;">What changed on the site, and what it did to the numbers. Shared with the dashboard and with Claude.</div>
+                <details class="as-ch-help">
+                    <summary>What the tags mean, and how this list fills itself</summary>
+                    <div>
+                        <p><b>The coloured tag</b> on each change compares conversion — people who started the form and sent it — in the 14 days before that change against the 14 days after it. The change day itself isn't counted.</p>
+                        <ul>
+                            <li><span class="as-ch-badge tone-good">Improved</span> conversion rose by more than a tenth (e.g. 30% → 34%)</li>
+                            <li><span class="as-ch-badge tone-bad">Declined</span> conversion fell by more than a tenth</li>
+                            <li><span class="as-ch-badge tone-flat">No clear change</span> it moved less than that — normal week-to-week noise</li>
+                            <li><span class="as-ch-badge tone-muted">Traffic changed, not the form</span> visits jumped or dropped while leads held steady, so the form can't be judged</li>
+                            <li><span class="as-ch-badge tone-muted">Not enough data</span> fewer than 30 visits or 5 leads on one side</li>
+                            <li><span class="as-ch-badge tone-muted">Too early</span> less than 3 days since the change</li>
+                            <li><span class="as-ch-badge tone-muted">Cannot compare</span> visits weren't recorded in one of the windows</li>
+                        </ul>
+                        <p>Hover a tag for the exact numbers. Press <b>Compare before / after</b> on any change for the full breakdown, and to try 7, 30 or 90 days instead of 14.</p>
+                        <p><b>It fills itself.</b> Saving this plugin's settings — the banner text or any field — logs the change automatically, and every change Claude makes to the site is logged too. Use <b>Add a change</b> for anything done elsewhere: an ad campaign starting, a price change, a page someone edited by hand.</p>
+                    </div>
+                </details>
             </div>
             <?php if ( as_ch_available() ): ?>
                 <button type="button" class="button button-primary as-ch-toggle-add" aria-expanded="false" aria-controls="as-ch-add-form">Add a change</button>

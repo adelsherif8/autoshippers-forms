@@ -258,6 +258,13 @@ function as_render_analytics_tab() {
 
         /* Change history */
         .as-ch-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;}
+        .as-ch-help{margin-top:8px;font-size:12px;color:var(--ink-2);max-width:760px;}
+        .as-ch-help > summary{cursor:pointer;color:var(--accent);font-weight:600;font-size:12px;}
+        .as-ch-help > summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+        .as-ch-help > div{background:var(--surface-2);border-radius:9px;padding:12px 14px;margin-top:8px;line-height:1.6;}
+        .as-ch-help p{margin:0 0 8px;} .as-ch-help p:last-child{margin:0;}
+        .as-ch-help ul{margin:4px 0 10px;padding:0;list-style:none;display:grid;gap:5px;}
+        .as-ch-help li .as-ch-badge{min-width:150px;text-align:center;margin-right:8px;}
         .as-ch-list{margin-top:14px;border-left:2px solid var(--line-2);padding-left:0;}
         .as-ch-row{border-bottom:1px solid var(--line-2);}
         .as-ch-row:last-child{border-bottom:0;}
@@ -333,6 +340,10 @@ function as_render_analytics_tab() {
         .as-ch-funnel th,.as-ch-funnel td{text-align:right;padding:8px 10px;border-bottom:1px solid var(--line-2);}
         .as-ch-funnel thead th{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:var(--ink-3);}
         .as-ch-funnel thead th:first-child{text-align:left;}
+        .as-ch-funnel thead th .sub{display:block;font-size:9.5px;font-weight:500;text-transform:none;letter-spacing:0;color:#b6bcc6;margin-top:1px;}
+        .as-ch-funnel td b{color:var(--ink);font-weight:700;}
+        .as-ch-stat.hero{background:#fff4e8;box-shadow:inset 0 0 0 1.5px #f6c389;}
+        .as-ch-stat.hero .a{color:var(--accent);}
         .as-ch-funnel th[scope=row]{text-align:left;font-weight:500;color:var(--ink);}
         .as-ch-funnel td.tone-good{color:var(--good);font-weight:600;}
         .as-ch-funnel td.tone-bad{color:var(--bad);font-weight:600;}
@@ -636,7 +647,7 @@ function as_render_analytics_tab() {
                        <?= $cmp ? esc_html( $chart_from . ' → ' . $chart_to . ', both comparison windows' ) : esc_html( $range['label'] ) ?></p>
                 </div>
                 <div class="as-card-aside">
-                    <div><b><?= number_format( $submitted ) ?></b><span>total</span></div>
+                    <div><b><?= number_format( $cmp ? array_sum( array_column( $daily_filled, 'cnt' ) ) : $submitted ) ?></b><span>total</span></div>
                     <div><b><?= (int) $daily_max ?></b><span>peak day</span></div>
                 </div>
             </header>

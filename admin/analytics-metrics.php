@@ -63,7 +63,9 @@ function as_an_metrics( string $from, string $to, string $page_f = '', array $ex
         $out['submitted'] = $entries_cnt;
     }
 
-    $out['conv'] = $out['views'] > 0 ? round( $out['submitted'] / $out['views'] * 100, 1 ) : 0.0;
+    $out['conv']       = $out['views']  > 0 ? round( $out['submitted'] / $out['views']  * 100, 1 ) : 0.0;
+    /* started → lead: the rate the client reads as conversion */
+    $out['conv_start'] = $out['starts'] > 0 ? round( min( $out['submitted'], $out['starts'] ) / $out['starts'] * 100, 1 ) : 0.0;
     return $out;
 }
 
@@ -175,13 +177,17 @@ function as_an_day_series( string $from, string $to, string $page_f = '' ): arra
 function as_an_sum_days( array $series, string $from, string $to ): array {
     $m = [ 'views' => 0, 'starts' => 0, 'submitted' => 0, 'steps' => [], 'conv' => 0.0,
            'from' => $from, 'to' => $to ];
+    $m['missed'] = 0;
     foreach ( $series as $day => $row ) {
         if ( $day < $from || $day > $to ) continue;
+        /* leads with no starts = the tracker was down; leave the day out */
+        if ( $row['submitted'] > 0 && $row['starts'] === 0 ) { $m['missed']++; continue; }
         $m['views']     += $row['views'];
         $m['starts']    += $row['starts'];
         $m['submitted'] += $row['submitted'];
     }
-    $m['conv'] = $m['views'] > 0 ? round( $m['submitted'] / $m['views'] * 100, 1 ) : 0.0;
+    $m['conv']       = $m['views']  > 0 ? round( $m['submitted'] / $m['views']  * 100, 1 ) : 0.0;
+    $m['conv_start'] = $m['starts'] > 0 ? round( min( $m['submitted'], $m['starts'] ) / $m['starts'] * 100, 1 ) : 0.0;
     return $m;
 }
 
