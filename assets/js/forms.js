@@ -57,6 +57,40 @@
   /* Step number → step_key used by the analytics funnel */
   var AS_STEP_KEYS = { 1: 'shipping', 2: 'vehicle', 3: 'contact' };
 
+  /* ── Claude Bridge visit tracker (bridge 1.13+) ──
+     window.cbTrack is added by the bridge. When it is missing, or it throws,
+     nothing happens — it must never get in the way of the form. */
+  function asCb( ev, data ) {
+    try {
+      if ( asIsPreview() ) return;   /* the preview page is not real traffic */
+      if ( window.cbTrack ) window.cbTrack( ev, data );
+    } catch ( e ) {}
+  }
+  function asCbSid() {
+    try { return window.cbSid ? ( window.cbSid() || '' ) : ''; } catch ( e ) { return ''; }
+  }
+  /* What was picked on a choice step, as one line. Only fixed options: the
+     "Other" city boxes, the vehicle line and the contact step are typed by the
+     visitor and are never sent. */
+  var AS_ANSWER_FIELDS = {
+    1: [ [ 'move_type', 'Move' ], [ 'from_city', 'From' ], [ 'to_city', 'To' ] ],
+    2: [ [ 'vehicle_type', 'Type' ], [ 'vehicle_status', 'Status' ], [ 'vehicle_modified', 'Modified' ], [ 'vehicle_mods[]', 'Mods' ] ]
+  };
+  function asStepAnswer( stepEl, n ) {
+    var parts = [];
+    try {
+      ( AS_ANSWER_FIELDS[ n ] || [] ).forEach( function ( f ) {
+        var vals = [];
+        stepEl.querySelectorAll( '[name="' + f[0] + '"]' ).forEach( function ( el ) {
+          if ( el.type === 'radio' || el.type === 'checkbox' ) { if ( el.checked ) vals.push( el.value ); }
+          else if ( el.tagName === 'SELECT' && el.value ) vals.push( el.value );
+        } );
+        if ( vals.length ) parts.push( f[1] + ': ' + vals.join( ', ' ) );
+      } );
+    } catch ( e ) {}
+    return parts.join( '; ' );
+  }
+
   /* ── Unfinished fills ──
      Keeps what has been typed so the admin can see which step loses people.
      Stored on this site only — it is never sent to the CRM and is not a lead.
@@ -107,9 +141,17 @@
       this.counterN = wrap.querySelector( '.as-step-cur' );
       this.trust    = wrap.querySelector( '.as-trust' );
 
+      /* Visit tracker identity: form key + "<plugin version>/<form hash>" */
+      this.cbForm   = wrap.dataset.form || 'vehicle_quote';
+      this.cbVer    = wrap.dataset.ver  || '';
+      this.cbStarted = false;
+
       this._bind();
       this._refresh();
       this._initPhone();
+
+      /* Shown on this page load — every time, no once-per-visit limit. */
+      asCb( 'form_view', { form: this.cbForm, ver: this.cbVer } );
 
       /* Fire 'view' once per session (page load / first visit to the form) */
       try { if ( ! sessionStorage.getItem( 'as_v' ) ) { sessionStorage.setItem( 'as_v', '1' ); asTrack( 'view', '' ); } } catch ( e ) { asTrack( 'view', '' ); }
@@ -124,6 +166,11 @@
           }
         } catch ( e ) { asTrack( 'start', AS_STEP_KEYS[ 1 ] ); }
         asTrack( 'step', AS_STEP_KEYS[ 1 ] );
+        if ( ! this.cbStarted ) {
+          this.cbStarted = true;
+          asCb( 'form_start', { form: this.cbForm, ver: this.cbVer } );
+          this._cbStep();
+        }
         this.wrap.removeEventListener( 'focusin', firstStep );
         this.wrap.removeEventListener( 'click',   firstStep );
         this.wrap.removeEventListener( 'change',  firstStep );
@@ -131,6 +178,11 @@
       this.wrap.addEventListener( 'focusin', firstStep );
       this.wrap.addEventListener( 'click',   firstStep );
       this.wrap.addEventListener( 'change',  firstStep );
+    }
+
+    /* Visit tracker: the step the visitor has just reached */
+    _cbStep() {
+      asCb( 'step', { form: this.cbForm, ver: this.cbVer, step: AS_STEP_KEYS[ this.current ] || '', step_n: this.current } );
     }
 
     /* Initialise intl-tel-input on the phone field so users get a country
@@ -185,6 +237,8 @@
       if ( isSuccess ) {
         if ( this.counter ) this.counter.style.display = 'none';
         if ( this.trust )   this.trust.style.display   = 'none';
+        const note = this.wrap.querySelector( '.as-save-note' );
+        if ( note ) note.style.display = 'none';
       }
     }
 
@@ -193,8 +247,11 @@
       if ( ! this._validate() ) return;
       if ( this.current < this.total ) {
         asSavePartial( this.wrap, AS_STEP_KEYS[ this.current ] || '' );
+        const answer = asStepAnswer( this._step(), this.current );
+        if ( answer ) asCb( 'answer', { form: this.cbForm, ver: this.cbVer, step: AS_STEP_KEYS[ this.current ] || '', step_n: this.current, answer: answer } );
         this.current++;
         asTrack( 'step', AS_STEP_KEYS[ this.current ] || '' );
+        this._cbStep();
         this._refresh();
         this._scrollTop();
       }
@@ -203,6 +260,7 @@
     back() {
       if ( this.current > 1 ) {
         this.current--;
+        this._cbStep();
         this._refresh();
         this._scrollTop();
       }
@@ -300,6 +358,7 @@
     }
 
     _showError( msg, field ) {
+      asCb( 'error', { form: this.cbForm, ver: this.cbVer, step: AS_STEP_KEYS[ this.current ] || '', error: msg } );
       const el = this._errorEl();
       if ( el ) {
         el.textContent = msg;
@@ -369,6 +428,7 @@
         data.append( 'action', 'as_submit' );
         data.append( 'nonce',  nonce );
         data.append( 'session_id', _asSid );
+        data.append( 'cb_sid', asCbSid() );   /* visit tracker: ties this lead to the visit */
 
         this.wrap.querySelectorAll( 'input, select, textarea' ).forEach( el => {
           if ( ! el.name ) return;

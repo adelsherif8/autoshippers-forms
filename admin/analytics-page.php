@@ -45,8 +45,10 @@ function as_render_analytics_tab() {
     if ( ! in_array( $cmp_win, AS_CH_WINDOWS, true ) ) $cmp_win = AS_CH_DEFAULT_WIN;
     $cmp = null;
     if ( $cmp_id !== '' && as_ch_available() ) {
-        $change = as_ch_get( $cmp_id );
-        if ( $change ) $cmp = as_ch_compare( $change, $cmp_win, $page_f );
+        try {
+            $change = as_ch_get( $cmp_id );
+            if ( $change ) $cmp = as_ch_compare( $change, $cmp_win, $page_f );
+        } catch ( \Throwable $e ) { $cmp = null; }   /* a bad compare falls back to the normal range */
     }
     ?>
     <div class="wrap as-analytics">
@@ -458,10 +460,12 @@ function as_render_analytics_tab() {
 
         /* A marker on every day something changed, titled with what it was. */
         $marks = [];
-        foreach ( as_ch_list( [ 'from' => $chart_from, 'to' => $chart_to ] ) as $c ) {
-            $d = substr( (string) $c['date'], 0, 10 );
-            $marks[ $d ][] = $c['title'];
-        }
+        try {
+            foreach ( as_ch_list( [ 'from' => $chart_from, 'to' => $chart_to ] ) as $c ) {
+                $d = substr( (string) $c['date'], 0, 10 );
+                $marks[ $d ][] = $c['title'];
+            }
+        } catch ( \Throwable $e ) { $marks = []; }
         ?>
 
         <?php if ( ! $ev_exists ): ?>
@@ -470,7 +474,10 @@ function as_render_analytics_tab() {
         </div>
         <?php else: ?>
 
-        <?php if ( $cmp ) { as_ch_render_compare( $cmp, $base_url ); } else { ?>
+        <?php if ( $cmp ) {
+            try { as_ch_render_compare( $cmp, $base_url ); }
+            catch ( \Throwable $e ) { echo '<div class="as-card as-ch-warn">This section could not load.</div>'; }
+        } else { ?>
 
         <!-- Summary -->
         <?php
@@ -688,7 +695,10 @@ function as_render_analytics_tab() {
             <?php endif; ?>
         </section>
 
-        <?php as_ch_render_section( $range, $page_f, $base_url, $cmp_id ); ?>
+        <?php
+        try { as_ch_render_section( $range, $page_f, $base_url, $cmp_id ); }
+        catch ( \Throwable $e ) { echo '<div class="as-card as-ch-warn">This section could not load.</div>'; }
+        ?>
 
         <!-- GHL send health -->
         <?php $ok_pct = $entries_cnt > 0 ? round( $entries_ok / $entries_cnt * 100 ) : 100;

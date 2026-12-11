@@ -568,6 +568,16 @@ input[type="date"].as-input::-webkit-calendar-picker-indicator {
   animation: asFadeUp 0.22s ease both;
 }
 
+/* ── "We save your details as you type" note under the form ── */
+.as-wrapper .as-save-note {
+  margin: 18px 0 0 !important;
+  padding: 0 !important;
+  font-size: 12px !important;
+  line-height: 1.45 !important;
+  color: var(--text-muted) !important;
+  text-align: center;
+}
+
 /* ── Invalid field highlight ──────────────────────────────── */
 .as-input.as-invalid,
 .as-select.as-invalid {

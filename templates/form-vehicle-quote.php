@@ -8,11 +8,8 @@ $show_trust   = $show_trust   ?? true;
 $show_contact = $show_contact ?? true;
 /* "Is the vehicle modified?" — off on the live form for now; '' | cards | checkbox | options */
 $modified_style = $modified_style ?? '';
-$cities = [
-  'Toronto','Ottawa','Calgary','Vancouver','Edmonton',
-  'Saskatoon','Regina','Winnipeg','Thunder Bay',
-  'Moncton','Halifax','Saint John NB','Montreal',"St. John's NFL",'Other',
-];
+$as_def = as_form_definition( $modified_style );   /* questions + options live in one place */
+$cities = $as_def['cities'];
 ?>
 <?php if ( $show_hero ): ?>
 <!-- Hero banner -->
@@ -23,7 +20,8 @@ $cities = [
 </div>
 <?php endif; ?>
 
-<div class="as-wrapper<?php echo $show_hero ? '' : ' as-wrapper-compact'; ?>" id="<?php echo esc_attr( $uid ); ?>" data-total="3">
+<div class="as-wrapper<?php echo $show_hero ? '' : ' as-wrapper-compact'; ?>" id="<?php echo esc_attr( $uid ); ?>" data-total="3"
+     data-form="<?php echo esc_attr( AS_FORM_KEY ); ?>" data-ver="<?php echo esc_attr( as_form_ver( $modified_style ) ); ?>">
 
   <?php if ( $show_logo ): ?>
   <!-- Logo -->
@@ -138,13 +136,7 @@ $cities = [
         <div class="as-section-label" style="margin-bottom:12px">Vehicle Type <span class="as-required-star">*</span></div>
         <div class="as-size-choices">
           <?php
-          $types = [
-            ['Small',   'fa-car',          'Sedan, compact SUVs'],
-            ['Medium',  'fa-car-side',      'Full-size SUV, ½ ton, Van'],
-            ['Large',   'fa-truck-pickup',  '¾ ton pick-up'],
-            ['X Large', 'fa-truck',         '1 ton pick-up'],
-            ['XXL',     'fa-van-shuttle',   'Sprinters'],
-          ];
+          $types = $as_def['types'];
           foreach ( $types as [$val, $icon, $desc] ) :
           ?>
           <label class="as-size-choice">
@@ -289,6 +281,8 @@ $cities = [
           </div>
         </div>
       </div>
+
+      <p class="as-save-note">We save your details as you type so our team can follow up if you don't finish.</p>
 
     </div><!-- /.as-body -->
 

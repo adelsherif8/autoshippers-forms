@@ -3,7 +3,7 @@
  * Plugin Name:  AutoShippers Forms
  * Plugin URI:   https://upwork.com/freelancers/adelsherif8
  * Description:  Multi-step Vehicle Shipping Quote form with GoHighLevel CRM integration.
- * Version:      1.0.59
+ * Version:      1.0.60
  * Author:       Adel Emad
  * Author URI:   https://upwork.com/freelancers/adelsherif8
  * License:      GPL-2.0+
@@ -12,7 +12,7 @@
 
 if ( ! defined( 'ABSPATH' ) ) exit;
 
-define( 'AS_VERSION',  '1.0.59' );
+define( 'AS_VERSION',  '1.0.60' );
 define( 'AS_ITI_VERSION', '18.5.3' );
 define( 'AS_DIR',         plugin_dir_path( __FILE__ ) );
 define( 'AS_URL',         plugin_dir_url( __FILE__ ) );
@@ -38,6 +38,43 @@ require_once AS_DIR . 'admin/analytics-metrics.php';
 require_once AS_DIR . 'admin/change-history.php';
 require_once AS_DIR . 'admin/analytics-page.php';
 require_once AS_DIR . 'admin/instructions-page.php';
+
+/* ── Form definition + version (visit tracker) ──────────────
+   The questions, steps and options of the vehicle quote form, in one place.
+   The template reads its city and vehicle-type lists from here, and the
+   visit tracker stamps every event with a version made from it, so a change
+   to the form shows up as a new "ver" in the analytics. */
+define( 'AS_FORM_KEY', 'vehicle_quote' );
+
+function as_form_definition( string $modified_style = '' ): array {
+    return [
+        'steps' => [
+            [ 'key' => 'shipping', 'fields' => [ 'move_type', 'from_city', 'to_city', 'from_other', 'to_other' ] ],
+            [ 'key' => 'vehicle',  'fields' => [ 'vehicle_ymm', 'vehicle_type', 'vehicle_status', 'vehicle_modified' ] ],
+            [ 'key' => 'contact',  'fields' => [ 'first_name', 'last_name', 'email', 'phone' ] ],
+        ],
+        'move_types' => [ 'City To City', 'Door To Door' ],
+        'cities'     => [
+            'Toronto','Ottawa','Calgary','Vancouver','Edmonton',
+            'Saskatoon','Regina','Winnipeg','Thunder Bay',
+            'Moncton','Halifax','Saint John NB','Montreal',"St. John's NFL",'Other',
+        ],
+        'types'      => [
+            [ 'Small',   'fa-car',          'Sedan, compact SUVs' ],
+            [ 'Medium',  'fa-car-side',     'Full-size SUV, ½ ton, Van' ],
+            [ 'Large',   'fa-truck-pickup', '¾ ton pick-up' ],
+            [ 'X Large', 'fa-truck',        '1 ton pick-up' ],
+            [ 'XXL',     'fa-van-shuttle',  'Sprinters' ],
+        ],
+        'statuses'   => [ 'Running & Driving', 'Non Runner' ],
+        'modified'   => $modified_style,
+    ];
+}
+
+/* "<plugin version>/<first 6 of md5 of the form definition JSON>" */
+function as_form_ver( string $modified_style = '' ): string {
+    return AS_VERSION . '/' . substr( md5( (string) wp_json_encode( as_form_definition( $modified_style ) ) ), 0, 6 );
+}
 
 /* ── Entries + analytics events DB tables ── */
 register_activation_hook( __FILE__, [ 'AS_Entries', 'maybe_create_table' ] );

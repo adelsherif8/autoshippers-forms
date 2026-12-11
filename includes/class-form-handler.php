@@ -435,6 +435,24 @@ class AS_Form_Handler {
             intval( $result['http'] ?? 0 )
         );
 
+        /* Visit tracker (Claude Bridge 1.13+): tie this visit to the entry and
+           the GHL contact. No personal data — ids and the GHL error text only. */
+        if ( function_exists( 'cb_track_event' ) ) {
+            try {
+                $ghl_err = $result['success'] ? '' : ( $result['message'] ?? 'Submission failed.' );
+                if ( is_array( $ghl_err ) ) $ghl_err = implode( '; ', array_map( 'strval', $ghl_err ) );
+                cb_track_event( [
+                    'sid'      => sanitize_text_field( wp_unslash( $_POST['cb_sid'] ?? '' ) ),
+                    'ev'       => 'submit',
+                    'form'     => AS_FORM_KEY,
+                    'ver'      => as_form_ver( $p['vehicle_modified_style'] ),
+                    'entry_id' => (string) $entry_id,
+                    'ghl_id'   => (string) ( $result['contact']['id'] ?? '' ),
+                    'error'    => (string) $ghl_err,
+                ] );
+            } catch ( \Throwable $e ) { /* tracking must never break a submission */ }
+        }
+
         if ( $result['success'] ) {
             wp_send_json_success( [ 'message' => 'Quote request sent.' ] );
         } else {
