@@ -77,8 +77,8 @@ $cities = $as_def['cities'];
 
         <div class="as-route-row">
           <div class="as-field" style="margin-bottom:0">
-            <label class="as-label">From <span class="as-required-star">*</span></label>
-            <select class="as-select" name="from_city" data-other-target="from-other">
+            <label class="as-label" for="as-from-city-<?php echo esc_attr( $uid ); ?>">From <span class="as-required-star">*</span></label>
+            <select id="as-from-city-<?php echo esc_attr( $uid ); ?>" class="as-select" name="from_city" data-other-target="from-other">
               <option value="" disabled selected>Select city</option>
               <?php foreach ( $cities as $c ) : ?>
               <option><?php echo esc_html( $c ); ?></option>
@@ -87,8 +87,8 @@ $cities = $as_def['cities'];
           </div>
           <div class="as-route-arrow"><i class="fa-solid fa-arrow-right"></i></div>
           <div class="as-field" style="margin-bottom:0">
-            <label class="as-label">To <span class="as-required-star">*</span></label>
-            <select class="as-select" name="to_city" data-other-target="to-other">
+            <label class="as-label" for="as-to-city-<?php echo esc_attr( $uid ); ?>">To <span class="as-required-star">*</span></label>
+            <select id="as-to-city-<?php echo esc_attr( $uid ); ?>" class="as-select" name="to_city" data-other-target="to-other">
               <option value="" disabled selected>Select city</option>
               <?php foreach ( $cities as $c ) : ?>
               <option><?php echo esc_html( $c ); ?></option>
@@ -99,15 +99,15 @@ $cities = $as_def['cities'];
 
         <div class="as-conditional" id="from-other-<?php echo esc_attr( $uid ); ?>" style="margin-top:10px">
           <div class="as-field">
-            <label class="as-label">From (specify) <span class="as-required-star">*</span></label>
-            <input type="text" class="as-input" name="from_other" placeholder="Enter your city or town" required>
+            <label class="as-label" for="as-from-other-<?php echo esc_attr( $uid ); ?>">From (specify) <span class="as-required-star">*</span></label>
+            <input id="as-from-other-<?php echo esc_attr( $uid ); ?>" type="text" class="as-input" name="from_other" placeholder="Enter your city or town" required>
           </div>
         </div>
 
         <div class="as-conditional" id="to-other-<?php echo esc_attr( $uid ); ?>" style="margin-top:10px">
           <div class="as-field">
-            <label class="as-label">To (specify) <span class="as-required-star">*</span></label>
-            <input type="text" class="as-input" name="to_other" placeholder="Enter destination city or town" required>
+            <label class="as-label" for="as-to-other-<?php echo esc_attr( $uid ); ?>">To (specify) <span class="as-required-star">*</span></label>
+            <input id="as-to-other-<?php echo esc_attr( $uid ); ?>" type="text" class="as-input" name="to_other" placeholder="Enter destination city or town" required>
           </div>
         </div>
 
@@ -126,8 +126,8 @@ $cities = $as_def['cities'];
         </div>
 
         <div class="as-field">
-          <label class="as-label">Year, Make &amp; Model <span class="as-required-star">*</span></label>
-          <input type="text" class="as-input" name="vehicle_ymm" placeholder="2018 Honda Civic" required
+          <label class="as-label" for="as-vehicle-ymm-<?php echo esc_attr( $uid ); ?>">Year, Make &amp; Model <span class="as-required-star">*</span></label>
+          <input id="as-vehicle-ymm-<?php echo esc_attr( $uid ); ?>" type="text" class="as-input" name="vehicle_ymm" placeholder="2018 Honda Civic" required
                  autocomplete="off" maxlength="120">
         </div>
 
@@ -245,21 +245,21 @@ $cities = $as_def['cities'];
 
         <div class="as-row">
           <div class="as-field">
-            <label class="as-label">First Name <span class="as-required-star">*</span></label>
-            <input type="text" class="as-input" name="first_name" placeholder="John" required>
+            <label class="as-label" for="as-first-name-<?php echo esc_attr( $uid ); ?>">First Name <span class="as-required-star">*</span></label>
+            <input id="as-first-name-<?php echo esc_attr( $uid ); ?>" type="text" class="as-input" name="first_name" placeholder="John" required>
           </div>
           <div class="as-field">
-            <label class="as-label">Last Name <span class="as-required-star">*</span></label>
-            <input type="text" class="as-input" name="last_name" placeholder="Smith" required>
+            <label class="as-label" for="as-last-name-<?php echo esc_attr( $uid ); ?>">Last Name <span class="as-required-star">*</span></label>
+            <input id="as-last-name-<?php echo esc_attr( $uid ); ?>" type="text" class="as-input" name="last_name" placeholder="Smith" required>
           </div>
         </div>
         <div class="as-field">
-          <label class="as-label">Email <span class="as-required-star">*</span></label>
-          <input type="email" class="as-input" name="email" placeholder="john@example.com" required>
+          <label class="as-label" for="as-email-<?php echo esc_attr( $uid ); ?>">Email <span class="as-required-star">*</span></label>
+          <input id="as-email-<?php echo esc_attr( $uid ); ?>" type="email" class="as-input" name="email" placeholder="john@example.com" required>
         </div>
         <div class="as-field">
-          <label class="as-label">Phone <span class="as-required-star">*</span></label>
-          <input type="tel" class="as-input" name="phone" placeholder="+1 (416) 555-0100" required>
+          <label class="as-label" for="as-phone-<?php echo esc_attr( $uid ); ?>">Phone <span class="as-required-star">*</span></label>
+          <input id="as-phone-<?php echo esc_attr( $uid ); ?>" type="tel" class="as-input" name="phone" placeholder="+1 (416) 555-0100" required>
         </div>
 
         <div class="as-actions" style="margin-top:20px">
